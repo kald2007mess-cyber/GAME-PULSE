@@ -383,7 +383,7 @@ async function handleIngest(request,env,url){
   catch(error) { await env.DB.prepare("UPDATE oxide_uploads SET status='receiving' WHERE upload_id=?").bind(uploadId).run(); throw error; }
   return json({ok:true,status:"queued"});
  }
- const retryMatch=url.pathname.match(/^\\/ingest\\/([0-9a-f-]{36})\\/retry$/);
+ const retryMatch=url.pathname.match(/^\/ingest\/([0-9a-f-]{36})\/retry$/);
  if(request.method==="POST"&&retryMatch){
   const uploadId=retryMatch[1];
   const job=await env.DB.prepare("SELECT * FROM oxide_uploads WHERE upload_id=?").bind(uploadId).first();

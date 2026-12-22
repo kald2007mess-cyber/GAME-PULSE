@@ -97,16 +97,27 @@ async function home(env,chat,id,lang){
 }
 async function channelMenu(env,chat,id,lang){
  const row=await yotoAccount(env,id);
- const q=await env.DB.prepare("SELECT id,title,publishing_enabled FROM channels WHERE user_id=? ORDER BY id DESC").bind(id).all();
  const ar=lang==="ar",ru=lang==="ru",tr=lang==="tr";
  const rows=[
-  [{text:ar?"🔄 استبدال بوت التخزين":ru?"🔄 Заменить бота хранения":tr?"🔄 Depolama botunu değiştir":"🔄 Replace storage bot",callback_data:"yoto:replace"}],
-  [{text:ar?"➕ إضافة قناة (نشر تلقائي)":ru?"➕ Добавить канал (автопубликация)":tr?"➕ Kanal ekle (otomatik yayın)":"➕ Add channel (auto-publish)",callback_data:"channel:add"}]
+  [{text:ar?"🔄 تبديل بوت تخزين":ru?"🔄 Сменить бота хранения":tr?"🔄 Depolama botunu değiştir":"🔄 Change storage bot",callback_data:"yoto:replace"}],
+  [{text:ar?"📢 قناتي":ru?"📢 Мой канал":tr?"📢 Kanalım":"📢 My channel",callback_data:"channel:mine"}],
+  [{text:ar?"↩️ العودة":ru?"↩️ Назад":tr?"↩️ Geri":"↩️ Back",callback_data:"menu:home"}]
  ];
+ const heading=ar?"🗃 إدارة التخزين والقنوات":ru?"🗃 Хранилище и каналы":tr?"🗃 Depolama ve kanallar":"🗃 Storage & channels";
+ const storage=row?.bot_id?"🤖 "+row.bot_id:(ar?"⚠️ لم يتم اختيار بوت تخزين":ru?"⚠️ Бот хранения не выбран":tr?"⚠️ Depolama botu seçilmedi":"⚠️ No storage bot selected");
+ return send(env,chat,heading+"\n"+storage,inline(rows));
+}
+async function myChannelsMenu(env,chat,id,lang){
+ const q=await env.DB.prepare("SELECT id,title,publishing_enabled FROM channels WHERE user_id=? ORDER BY id DESC").bind(id).all();
+ const ar=lang==="ar",ru=lang==="ru",tr=lang==="tr";
+ const rows=[];
  for(const c of q.results||[])rows.push([{text:(c.publishing_enabled===0?"⏸ ":"📢 ")+c.title,callback_data:"channel:open:"+c.id}]);
- rows.push([{text:TXT[lang].back,callback_data:"menu:home"}]);
- const heading=ar?"🗃 إدارة بوت التخزين والقنوات":ru?"🗃 Управление хранилищем и каналами":tr?"🗃 Depolama ve kanal yönetimi":"🗃 Storage & channel management";
- return send(env,chat,heading+"\n"+(row?.bot_id?"🤖 "+row.bot_id:"⚠️ No storage bot selected")+"\n"+((q.results||[]).length?"":"\n"+TXT[lang].noChannels),inline(rows));
+ rows.push([{text:ar?"➕ إضافة قناة":ru?"➕ Добавить канал":tr?"➕ Kanal ekle":"➕ Add channel",callback_data:"channel:add"}]);
+ rows.push([{text:ar?"✏️ تعديل المنشور":ru?"✏️ Изменить публикацию":tr?"✏️ Gönderiyi düzenle":"✏️ Edit post",callback_data:"channel:edit_choose"}]);
+ rows.push([{text:ar?"↩️ العودة":ru?"↩️ Назад":tr?"↩️ Geri":"↩️ Back",callback_data:"service:oxide"}]);
+ const heading=ar?"📢 قناتي":ru?"📢 Мой канал":tr?"📢 Kanalım":"📢 My channels";
+ const empty=ar?"لا توجد قناة مضافة بعد. أضف قناتك للبدء.":ru?"Канал ещё не добавлен. Добавьте канал, чтобы начать.":tr?"Henüz kanal eklenmedi. Başlamak için kanal ekleyin.":"No channel has been added yet. Add a channel to get started.";
+ return send(env,chat,heading+"\n"+((q.results||[]).length?"":empty),inline(rows));
 }
 async function channelSettings(env,chat,id,channelId,lang){
  const c=await env.DB.prepare("SELECT * FROM channels WHERE id=? AND user_id=?").bind(channelId,id).first();
@@ -198,6 +209,15 @@ async function processUpdate(update,env){
     await env.DB.prepare("UPDATE yoto_accounts SET bot_id=? WHERE user_id=?").bind(String(botId),id).run();
     return channelMenu(env,chat,id,lang);
    }catch(e){return replaceScreen(env,chat,cb.message,"❌ "+e.message);}
+  }
+  if(data==="channel:mine")return myChannelsMenu(env,chat,id,lang);
+  if(data==="channel:edit_choose"){
+   const q=await env.DB.prepare("SELECT id,title FROM channels WHERE user_id=? ORDER BY id DESC").bind(id).all();
+   if(!q.results?.length)return replaceScreen(env,chat,cb.message,lang==="ar"?"أضف قناة أولاً حتى تتمكن من تعديل منشورها.":lang==="ru"?"Сначала добавьте канал, чтобы редактировать публикацию.":lang==="tr"?"Gönderiyi düzenlemek için önce kanal ekleyin.":"Add a channel first to edit its post.",inline([[{text:lang==="ar"?"➕ إضافة قناة":lang==="ru"?"➕ Добавить канал":lang==="tr"?"➕ Kanal ekle":"➕ Add channel",callback_data:"channel:add"}],[{text:lang==="ar"?"↩️ العودة":lang==="ru"?"↩️ Назад":lang==="tr"?"↩️ Geri":"↩️ Back",callback_data:"channel:mine"}]]));
+   if(q.results.length===1){const c=q.results[0];await env.DB.prepare("UPDATE users SET state='edit_template',state_data=? WHERE user_id=?").bind(String(c.id),id).run();return replaceScreen(env,chat,cb.message,t.template);}
+   const rows=q.results.map(c=>[{text:"📢 "+c.title,callback_data:"setting:text:"+c.id}]);
+   rows.push([{text:lang==="ar"?"↩️ العودة":lang==="ru"?"↩️ Назад":lang==="tr"?"↩️ Geri":"↩️ Back",callback_data:"channel:mine"}]);
+   return replaceScreen(env,chat,cb.message,lang==="ar"?"اختر القناة التي تريد تعديل منشورها:":lang==="ru"?"Выберите канал для редактирования публикации:":lang==="tr"?"Gönderisini düzenlemek istediğiniz kanalı seçin:":"Choose the channel whose post you want to edit:",inline(rows));
   }
   if(data.startsWith("channel:open:"))return channelSettings(env,chat,id,Number(data.split(":")[2]),lang);
   if(data.startsWith("channel:toggle:")){

@@ -471,13 +471,17 @@ async function processOxideUpload(uploadId,env,origin){
  await ensureIngestTables(env);
  const job=await env.DB.prepare("SELECT * FROM oxide_uploads WHERE upload_id=?").bind(uploadId).first();
  if(!job)throw new Error("Upload job not found");
- if(!job.download_token)throw new Error("Central download token is missing");
+ if(!env.ADMIN_ID)throw new Error("ADMIN_ID is required for the central Yoto account");
+ const centralYotoUserId=Number(env.ADMIN_ID);
+ if(!Number.isSafeInteger(centralYotoUserId)||centralYotoUserId<=0)throw new Error("ADMIN_ID is invalid");
  const channels=await env.DB.prepare("SELECT * FROM channels ORDER BY id").all();
- const downloadUrl=String(origin).replace(/\\/$/,"")+"/download/"+job.download_token;
  if(!(channels.results||[]).length){
   await env.DB.prepare("UPDATE oxide_uploads SET status='complete' WHERE upload_id=?").bind(uploadId).run();
-  console.log("OXIDE upload stored centrally; no registered channels",uploadId); return;
+  console.log("OXIDE upload staged centrally; no registered channels",uploadId); return;
  }
+ // Upload the R2-staged package to the administrator's Yoto storage once.
+ // The cached link is then reused for every channel in this distribution job.
+ const downloadUrl=await getYotoDownloadLink(job,env,centralYotoUserId);
  let published=0;
  for(const channel of channels.results||[]){
   if(channel.publishing_enabled===0)continue;
@@ -494,10 +498,10 @@ async function processOxideUpload(uploadId,env,origin){
   if(!result?.ok)throw new Error(result?.description||"Telegram channel publish failed");
   await env.DB.prepare("UPDATE oxide_channel_deliveries SET status='published' WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,channel.user_id,channel.id).run();
   published++;
-  await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.user_id,text:"✅ OXIDE "+job.version+" was published using the central GAME PULSE download link."}).catch(()=>null);
+  await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.user_id,text:"✅ OXIDE "+job.version+" was published using the single central Yoto download link."}).catch(()=>null);
  }
  await env.DB.prepare("UPDATE oxide_uploads SET status='complete' WHERE upload_id=?").bind(uploadId).run();
- console.log("OXIDE central R2 distribution finished",uploadId,{published,oneCentralUpload:true});
+ console.log("OXIDE central Yoto distribution finished",uploadId,{published,oneCentralYotoUpload:true});
 }
 
 export default {async fetch(request,env){

@@ -13,6 +13,21 @@ async function user(env,id){let r=await env.DB.prepare("SELECT * FROM users WHER
 async function home(env,chat,id,lang){const rows=[[{text:"⚡ OXIDE",callback_data:"service:oxide"}],[{text:TXT[lang].lang,callback_data:"menu:language"}]];return send(env,chat,TXT[lang].home,inline(rows));}
 async function channelMenu(env,chat,id,lang){const rows=[[{text:TXT[lang].add,callback_data:"channel:add"}]];const q=await env.DB.prepare("SELECT id,title FROM channels WHERE user_id=? ORDER BY id DESC").bind(id).all();for(const c of q.results||[])rows.push([{text:"📢 "+c.title,callback_data:"channel:open:"+c.id}]);rows.push([{text:TXT[lang].back,callback_data:"menu:home"}]);return send(env,chat,(q.results||[]).length?TXT[lang].oxide:TXT[lang].noChannels,inline(rows));}
 async function channelSettings(env,chat,id,channelId,lang){const c=await env.DB.prepare("SELECT * FROM channels WHERE id=? AND user_id=?").bind(channelId,id).first();if(!c)return send(env,chat,"Channel not found.");return send(env,chat,"📢 "+c.title+"\nID: "+c.chat_id+"\n\n"+(c.extra_text||"No extra text") ,inline([[{text:TXT[lang].preview,callback_data:"setting:preview:"+c.id}],[{text:TXT[lang].text,callback_data:"setting:text:"+c.id},{text:TXT[lang].image,callback_data:"setting:image:"+c.id}],[{text:TXT[lang].reset,callback_data:"setting:reset:"+c.id},{text:TXT[lang].del,callback_data:"channel:delete:"+c.id}],[{text:TXT[lang].back,callback_data:"service:oxide"}]]));}
+async function adminPanel(env, chat) {
+ const users = await env.DB.prepare("SELECT COUNT(*) AS total FROM users").first();
+ const channels = await env.DB.prepare("SELECT COUNT(*) AS total FROM channels").first();
+ const body = [
+  "🛠 GAME PULSE — لوحة المدير",
+  "",
+  "👥 المستخدمون: " + (users?.total ?? 0),
+  "📢 القنوات المسجلة: " + (channels?.total ?? 0),
+  "",
+  "الأوامر المتاحة حالياً:",
+  "/admin — تحديث لوحة المدير",
+  "/start — فتح البوت"
+ ].join("\\n");
+ return send(env, chat, body);
+}
 async function processUpdate(update,env){
  const msg=update.message, cb=update.callback_query;
  if(cb){const data=cb.data||"",id=cb.from.id,chat=cb.message.chat.id;const u=await user(env,id),lang=u.language||"en";await api(env.BOT_TOKEN,"answerCallbackQuery",{callback_query_id:cb.id});
@@ -29,6 +44,10 @@ async function processUpdate(update,env){
  if(data.startsWith("setting:preview:")){const cid=Number(data.split(":")[2]);const c=await env.DB.prepare("SELECT * FROM channels WHERE id=? AND user_id=?").bind(cid,id).first();if(c){const text="━━━━━━━━━━━━━━━━━━━━\n⚡ New Beta for Oxide: Survival Island!\n\n⚙️ VERSION | Pending\n\n✨ What's new.\nUpdate notes will appear when a verified source is connected.\n━━━━━━━━━━━━━━━━━━━━\nANDROID"+(c.extra_text?"\n\n"+c.extra_text:"");if(c.image_file_id)await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:c.image_file_id,caption:text.slice(0,1024)});else await send(env,chat,text);}return;}
  }
  if(!msg||!msg.from)return;const id=msg.from.id,chat=msg.chat.id,u=await user(env,id),lang=u.language||"en",text=msg.text||"";
+ if(text==="/admin"){
+  if(!env.ADMIN_ID || String(id)!==String(env.ADMIN_ID))return send(env,chat,"⛔ غير مصرح لك باستخدام لوحة المدير.");
+  return adminPanel(env,chat);
+ }
  if(text.startsWith("/start")){if(!u.language)return send(env,chat,TXT.en.welcome,langButtons());if(env.REQUIRED_CHANNEL){const m=await api(env.BOT_TOKEN,"getChatMember",{chat_id:env.REQUIRED_CHANNEL,user_id:id});if(!m.ok||!["member","administrator","creator"].includes(m.result.status))return send(env,chat,TXT[lang].sub,inline([[{text:TXT[lang].verify,callback_data:"sub:verify"}]]));}return home(env,chat,id,lang);}
  if(text==="/cancel"){await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();return send(env,chat,"Cancelled.");}
  if(u.state==="add_channel"&&text){try{const g=await api(env.BOT_TOKEN,"getChat",{chat_id:text});if(!g.ok)throw 0;const me=await api(env.BOT_TOKEN,"getMe",{});const m=await api(env.BOT_TOKEN,"getChatMember",{chat_id:g.result.id,user_id:me.result.id});if(!m.ok||!["administrator","creator"].includes(m.result.status)||m.result.can_post_messages===false)throw 0;await env.DB.prepare("INSERT OR IGNORE INTO channels(user_id,chat_id,title,username) VALUES(?,?,?,?)").bind(id,String(g.result.id),g.result.title||String(g.result.id),g.result.username||null).run();await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();return send(env,chat,TXT[lang].added);}catch{return send(env,chat,TXT[lang].badChannel);}}

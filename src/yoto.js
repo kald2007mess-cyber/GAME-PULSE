@@ -223,5 +223,5 @@ export async function yotoUploadAndPublish(env, {
     throw new Error("Yoto has not marked the upload ready; do not publish it yet");
   }
 
-  return yotoCreateMaterial(env, { botId, uploadId: upload.upload_id, name, caption });
+  return yotoCreateMaterial(env, { botId, uploadId: upload.upload_id, name, caption }, apiKey);
 }

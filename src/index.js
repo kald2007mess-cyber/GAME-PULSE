@@ -124,6 +124,8 @@ async function channelSettings(env,chat,id,channelId,lang){
   [{text:ar?"↩️ العودة":ru?"↩️ Назад":tr?"↩️ Geri":"↩️ Back",callback_data:"service:oxide"}]
  ];
  if(c.image_file_id){
+  const prior=await env.DB.prepare("SELECT ui_message_id FROM users WHERE user_id=?").bind(chat).first().catch(()=>null);
+  if(prior?.ui_message_id)await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:prior.ui_message_id}).catch(()=>null);
   const result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:c.image_file_id,caption:body.slice(0,1024),reply_markup:inline(rows)});
   if(result?.ok&&result.result?.message_id)await env.DB.prepare("UPDATE users SET ui_message_id=? WHERE user_id=?").bind(result.result.message_id,chat).run().catch(()=>null);
   return result;
@@ -209,8 +211,9 @@ async function processUpdate(update,env){
    return replaceScreen(env,chat,cb.message,prompt);
   }
   if(data==="setup:image_skip"){
+   const channelId=Number(u.state_data)||null;
    await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();
-   return replaceScreen(env,chat,cb.message,t.done,inline([[{text:t.edit,callback_data:"settings:template"}],[{text:t.image,callback_data:"settings:image"}],[{text:t.another,callback_data:"settings:add_channel"}]]));
+   return channelId?channelSettings(env,chat,id,channelId,lang):channelMenu(env,chat,id,lang);
   }
   if(data.startsWith("setting:text:")||data==="settings:template"){const channelId=data.startsWith("setting:text:")?Number(data.split(":")[2]):null;await env.DB.prepare("UPDATE users SET state='edit_template',state_data=? WHERE user_id=?").bind(channelId?String(channelId):null,id).run();return replaceScreen(env,chat,cb.message,t.template);}
   if(data.startsWith("setting:image:")||data==="settings:image"){const channelId=data.startsWith("setting:image:")?Number(data.split(":")[2]):null;await env.DB.prepare("UPDATE users SET state='edit_image',state_data=? WHERE user_id=?").bind(channelId?String(channelId):null,id).run();return replaceScreen(env,chat,cb.message,t.photo,inline([[{text:t.skip,callback_data:"setup:image_skip"}]]));}
@@ -406,6 +409,21 @@ async function getYotoDownloadLink(job,env,userId) {
  if(!material?.url||!/^https:\/\//i.test(material.url))throw new Error("Yoto did not return a valid download URL");
  await env.DB.prepare("INSERT OR REPLACE INTO oxide_user_yoto_links(upload_id,user_id,url,yoto_upload_id) VALUES(?,?,?,?)").bind(job.upload_id,userId,material.url,material.upload_id||null).run();
  return material.url;
+}
+function buildOxidePost(version,notes,link,extraText,template){
+ const safeVersion=htmlEscape(version);
+ const safeNotes=htmlEscape(notes||"No details provided");
+ const safeLink=htmlEscape(link);
+ const download='<a href="'+safeLink+'">Download</a>';
+ let body=String(template||"⚡ New Beta for Oxide: Survival Island!\n\n⚙️ VERSION | /إصدار\n\n✨ /مميزات\n\n📦 /رابط");
+ const values=[
+  ["/إصدار",safeVersion],["{version}",safeVersion],
+  ["/مميزات",safeNotes],["{notes}",safeNotes],
+  ["/رابط",download],["{link}",download]
+ ];
+ for(const [token,value] of values)body=body.split(token).join(value);
+ if(extraText)body+="\n\n"+htmlEscape(extraText);
+ return body.slice(0,3900);
 }
 async function processOxideUpload(uploadId,env,origin){
  await ensureIngestTables(env);

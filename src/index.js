@@ -468,15 +468,25 @@ function buildOxidePost(version,notes,link,extraText,template){
  const safeVersion=htmlEscape(version);
  const safeNotes=htmlEscape(notes||"No details provided");
  const safeLink=htmlEscape(link);
- const download='<a href="'+safeLink+'">Download</a>';
- let body=String(template||"⚡ New Beta for Oxide: Survival Island!\n\n⚙️ VERSION | /إصدار\n\n✨ /مميزات\n\n📦 /رابط");
- const values=[
-  ["/إصدار",safeVersion],["{version}",safeVersion],
-  ["/مميزات",safeNotes],["{notes}",safeNotes],
-  ["/رابط",download],["{link}",download]
- ];
- for(const [token,value] of values)body=body.split(token).join(value);
- if(extraText)body+="\n\n"+htmlEscape(extraText);
+ const android='<a href="'+safeLink+'">ANDROID</a>';
+ const body=[
+  "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+  "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+  "⚡ New Beta for Oxide: Survival Island!",
+  "",
+  "⚙️ VERSION | "+safeVersion,
+  "",
+  "",
+  "✨What's new.",
+  "",
+  "<blockquote>"+safeNotes+"</blockquote>",
+  "━━━━━━━━━━━━━━━",
+  android,
+  "━━━━━━━━━━━━━━━",
+  "",
+  "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+  "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+ ].join("\n");
  return body.slice(0,3900);
 }
 async function processOxideUpload(uploadId,env,origin){

@@ -4,7 +4,7 @@ const RETRYABLE_STATUS = new Set([408, 429, 502, 503, 504]);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function request(env, path, options = {}, apiKey) {
-  const credential = apiKey || env.YOTO_ACCOUNT_KEY;
+  const credential = apiKey || env.YOTO_API_KEY || env.YOTO_ACCOUNT_KEY;
   if (!credential) {
     throw new Error("A Yoto User API key is not configured");
   }

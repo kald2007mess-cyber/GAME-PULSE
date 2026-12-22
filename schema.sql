@@ -1,6 +1,6 @@
 CREATE TABLE IF NOT EXISTS users (
   user_id INTEGER PRIMARY KEY,
-  language TEXT NOT NULL DEFAULT 'en',
+  language TEXT NOT NULL DEFAULT '',
   state TEXT,
   state_data TEXT
 );

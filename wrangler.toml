@@ -20,3 +20,11 @@ queue = "game-pulse-oxide-upload"
 max_batch_size = 1
 max_batch_timeout = 5
 max_retries = 5
+
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+invocation_logs = true
+persist = true

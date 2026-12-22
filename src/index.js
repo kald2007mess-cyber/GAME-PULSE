@@ -297,7 +297,14 @@ async function processOxideUpload(uploadId,env,targetUserId){
   }
  }
  const unfinished=await env.DB.prepare("SELECT COUNT(*) AS total FROM oxide_deliveries WHERE upload_id=? AND status NOT IN ('published','failed')").bind(uploadId).first();
- if(!unfinished?.total)await env.DB.prepare("UPDATE oxide_uploads SET status='complete' WHERE upload_id=?").bind(uploadId).run();
+ if(!unfinished?.total){
+  await env.DB.prepare("UPDATE oxide_uploads SET status='complete' WHERE upload_id=?").bind(uploadId).run();
+  const failed=await env.DB.prepare("SELECT COUNT(*) AS total FROM oxide_deliveries WHERE upload_id=? AND status='failed'").bind(uploadId).first();
+  if(!failed?.total){
+   const keys=Array.from({length:job.parts},(_,part)=>"oxide/"+uploadId+"/"+part);
+   await env.OXIDE_FILES.delete(keys);
+  }
+ }
 }
 
 export default {async fetch(request,env){

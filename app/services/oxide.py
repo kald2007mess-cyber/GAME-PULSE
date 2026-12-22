@@ -23,4 +23,4 @@ def build_oxide_post(version: str, notes: list[str] | None = None, extra_text: s
     if extra_text.strip():
         lines.extend(["", extra_text.strip()])
     lines.extend(["", "━━━━━━━━━━━━━━━", "ANDROID", "━━━━━━━━━━━━━━━"])
-    return "\\n".join(lines)
+    return "\n".join(lines)

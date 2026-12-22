@@ -69,11 +69,7 @@ async function home(env,chat,id,lang){const rows=[[{text:"⚡ OXIDE",callback_da
 async function channelMenu(env,chat,id,lang){const rows=[[{text:TXT[lang].add,callback_data:"channel:add"}]];const q=await env.DB.prepare("SELECT id,title FROM channels WHERE user_id=? ORDER BY id DESC").bind(id).all();for(const c of q.results||[])rows.push([{text:"📢 "+c.title,callback_data:"channel:open:"+c.id}]);rows.push([{text:TXT[lang].back,callback_data:"menu:home"}]);return send(env,chat,(q.results||[]).length?TXT[lang].oxide:TXT[lang].noChannels,inline(rows));}
 async function channelSettings(env,chat,id,channelId,lang){const c=await env.DB.prepare("SELECT * FROM channels WHERE id=? AND user_id=?").bind(channelId,id).first();if(!c)return send(env,chat,"Channel not found.");return send(env,chat,"📢 "+c.title+"\nID: "+c.chat_id+"\n\n"+(c.extra_text||"No extra text") ,inline([[{text:TXT[lang].preview,callback_data:"setting:preview:"+c.id}],[{text:TXT[lang].text,callback_data:"setting:text:"+c.id},{text:TXT[lang].image,callback_data:"setting:image:"+c.id}],[{text:TXT[lang].reset,callback_data:"setting:reset:"+c.id},{text:TXT[lang].del,callback_data:"channel:delete:"+c.id}],[{text:TXT[lang].back,callback_data:"service:oxide"}]]));}
 function adminKeyboard() {
- return inline([
-  [{text:"🗂 Yoto Files",callback_data:"admin:yoto"}],
-  [{text:"👤 إعداد Yoto للمستخدمين",callback_data:"admin:yoto"}],
-  [{text:"⬅️ تحديث لوحة المدير",callback_data:"admin:home"}]
- ]);
+ return inline([[{text:"⬅️ تحديث لوحة المدير",callback_data:"admin:home"}]]);
 }
 async function adminPanel(env, chat) {
  const users = await env.DB.prepare("SELECT COUNT(*) AS total FROM users").first();
@@ -92,17 +88,12 @@ function safeJson(value) {
  const out = JSON.stringify(value, null, 2) || String(value);
  return out.length > 3500 ? out.slice(0, 3500) + "\\n… (تم اختصار النتيجة)" : out;
 }
-async function adminYotoAction(env, chat) {
- return send(env, chat, "Yoto connection is configured by each user from the bot's home menu. No shared Yoto balance or account controls are used.", adminKeyboard());
-}
 async function processUpdate(update,env){
  const msg=update.message, cb=update.callback_query;
  if(cb){const data=cb.data||"",id=cb.from.id,chat=cb.message.chat.id;const u=await user(env,id),lang=u.language||"en";await api(env.BOT_TOKEN,"answerCallbackQuery",{callback_query_id:cb.id});
- if(data==="admin:home"||data==="admin:yoto"||data==="yoto:me"||data==="yoto:balance"||data==="yoto:bots"||data==="yoto:create"){
+ if(data==="admin:home"||data==="yoto:me"||data==="yoto:balance"||data==="yoto:bots"||data==="yoto:create"){
   if(!env.ADMIN_ID || String(id)!==String(env.ADMIN_ID))return send(env,chat,"⛔ غير مصرح لك.");
-  if(data==="admin:home")return adminPanel(env,chat);
-  if(data==="admin:yoto")return send(env,chat,"🗂 Yoto Files — لوحة الإدارة",adminKeyboard());
-  return adminYotoAction(env,chat,data.split(":")[1]);
+  return adminPanel(env,chat);
  }
  if(data==="yoto:user_home")return yotoUserMenu(env,chat,id);
  if(data==="yoto:user_connect"){await env.DB.prepare("UPDATE users SET state='yoto_key',state_data=NULL WHERE user_id=?").bind(id).run();return send(env,chat,"Send your Yoto User API key (starts with yfa_). It will be validated and stored encrypted. Send /cancel to stop.");}
@@ -136,10 +127,6 @@ async function processUpdate(update,env){
  if(text==="/admin"){
   if(!env.ADMIN_ID || String(id)!==String(env.ADMIN_ID))return send(env,chat,"⛔ غير مصرح لك باستخدام لوحة المدير.");
   return adminPanel(env,chat);
- }
- if(text==="/yoto"){
-  if(!env.ADMIN_ID || String(id)!==String(env.ADMIN_ID))return send(env,chat,"⛔ غير مصرح لك.");
-  return send(env,chat,"🗂 Yoto Files — لوحة الإدارة",adminKeyboard());
  }
  if(text.startsWith("/start")){if(!u.language)return send(env,chat,TXT.en.welcome,langButtons());if(env.REQUIRED_CHANNEL){const m=await api(env.BOT_TOKEN,"getChatMember",{chat_id:env.REQUIRED_CHANNEL,user_id:id});if(!m.ok||!["member","administrator","creator"].includes(m.result.status))return send(env,chat,TXT[lang].sub,inline([[{text:TXT[lang].verify,callback_data:"sub:verify"}]]));}return home(env,chat,id,lang);}
  if(text==="/cancel"){await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();return send(env,chat,"Cancelled.");}

@@ -314,14 +314,7 @@ async function handleDownload(request,env,url){
 function htmlEscape(value){
  return String(value??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 }
-function htmlEscape(value){return String(value??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
-function buildOxidePost(version,notes,link,extra,template){
- const fallback="━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n⚡ New Beta for Oxide: Survival Island!\n\n⚙️ VERSION | /إصدار\n\n✨What's new.\n/مميزات\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n/رابط\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━";
- let post=htmlEscape(template||fallback);
- post=post.replaceAll("/إصدار",htmlEscape(version)).replaceAll("/مميزات",htmlEscape(notes||"New update available.")).replaceAll("/رابط",'<a href="'+htmlEscape(link)+'">ANDROID</a>');
- if(extra)post+="\n\n"+htmlEscape(extra).slice(0,500);
- return post.slice(0,4096);
-}
+
 async function readOxideRange(env, uploadId, offset, length) {
  const output=new Uint8Array(length);
  let written=0;

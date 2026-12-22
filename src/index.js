@@ -65,11 +65,35 @@ const TXT = {
   tr: {welcome:"GAME PULSE'a hoş geldiniz. Dilinizi seçin:", home:"🎮 GAME PULSE\nBir hizmet seçin:", oxide:"⚡ OXIDE kanal yönetimi", add:"➕ Kanal ekle", channels:"📢 Kanallarım", back:"⬅️ Geri", lang:"🌐 Dil", sub:"Gerekli kanala katılın ve doğrulayın.", verify:"✅ Aboneliği doğrula", notJoined:"Henüz gerekli kanala katılmadınız.", added:"✅ Kanal eklendi.", askChannel:"Kanal @username veya sayısal chat ID gönderin. Önce bota yönetici olarak gönderi izni verin.", noChannels:"Henüz kanal eklenmedi.", badChannel:"❌ Kanala erişemiyorum. Botun yönetici ve gönderi izni olduğunu kontrol edin.", deleted:"Kanal silindi.", askText:"OXIDE gönderilerine eklenecek metni gönderin veya /cancel.", saved:"✅ Kaydedildi.", askImage:"Bu kanal için fotoğraf gönderin veya /cancel.", preview:"Önizleme", text:"Ek metni düzenle", image:"Resmi değiştir", reset:"Ayarları sıfırla", del:"Kanalı sil", choose:"Bir kanal seçin:"}
 };
 const api = (token, method, body) => fetch(`https://api.telegram.org/bot${token}/${method}`, {method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify(body)}).then(r=>r.json());
-async function send(env, chat_id, text, reply_markup, extra={}) { return api(env.BOT_TOKEN,"sendMessage",{chat_id,text,reply_markup,...extra}); }
+async function ensureUiSchema(env){
+ try{await env.DB.prepare("ALTER TABLE users ADD COLUMN ui_message_id INTEGER").run();}catch{}
+ try{await env.DB.prepare("ALTER TABLE channels ADD COLUMN post_template TEXT").run();}catch{}
+ try{await env.DB.prepare("ALTER TABLE channels ADD COLUMN platform TEXT DEFAULT 'ANDROID'").run();}catch{}
+}
+async function send(env, chat_id, text, reply_markup, extra={}) {
+ await ensureUiSchema(env);
+ const prior=await env.DB.prepare("SELECT ui_message_id FROM users WHERE user_id=?").bind(chat_id).first().catch(()=>null);
+ if(prior?.ui_message_id)await api(env.BOT_TOKEN,"deleteMessage",{chat_id,message_id:prior.ui_message_id}).catch(()=>null);
+ const result=await api(env.BOT_TOKEN,"sendMessage",{chat_id,text,reply_markup,...extra});
+ if(result?.ok&&result.result?.message_id)await env.DB.prepare("UPDATE users SET ui_message_id=? WHERE user_id=?").bind(result.result.message_id,chat_id).run().catch(()=>null);
+ return result;
+}
+async function replaceScreen(env,chat,oldMessage,text,markup){
+ if(oldMessage?.message_id)await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:oldMessage.message_id}).catch(()=>null);
+ return send(env,chat,text,markup);
+}
 function inline(rows){return {inline_keyboard:rows};}
-function langButtons(){return inline([[{text:"English",callback_data:"lang:en"},{text:"Русский",callback_data:"lang:ru"}],[{text:"العربية",callback_data:"lang:ar"},{text:"Türkçe",callback_data:"lang:tr"}]]);}
+function langButtons(){return inline([[{text:"🇺🇸 English",callback_data:"lang:en"}],[{text:"🇷🇺 Русский",callback_data:"lang:ru"}],[{text:"🇩🇿 العربية",callback_data:"lang:ar"}],[{text:"🇹🇷 Türkçe",callback_data:"lang:tr"}]]);}
 async function user(env,id){let r=await env.DB.prepare("SELECT * FROM users WHERE user_id=?").bind(id).first();if(!r){await env.DB.prepare("INSERT INTO users(user_id,language) VALUES(?,?)").bind(id,"").run();r={user_id:id,language:""};}return r;}
-async function home(env,chat,id,lang){const rows=[[{text:"⚡ OXIDE",callback_data:"service:oxide"}],[{text:TXT[lang].lang,callback_data:"menu:language"}]];return send(env,chat,TXT[lang].home,inline(rows));}
+async function home(env,chat,id,lang){
+ const welcome={
+ en:"Welcome to GAME PULSE! 👋\n\nYour smart place to follow game releases, discover beta versions, and get download links.\n\n🚀 Discover the latest updates.\n🎮 Follow your favorite games.\n🔔 Receive release notifications.\n📦 Get trusted download links.",
+ ru:"Добро пожаловать в GAME PULSE! 👋\n\nСледите за обновлениями игр, бета-версиями и ссылками на скачивание.\n\n🚀 Последние обновления.\n🎮 Любимые игры.\n🔔 Уведомления о новых версиях.\n📦 Надёжные ссылки.",
+ ar:"أهلاً بك في GAME PULSE! 👋\n\nمنصتك الذكية لمتابعة إصدارات الألعاب، واكتشاف النسخ التجريبية، والحصول على روابط التنزيل المباشرة.\n\n🚀 اكتشف آخر التحديثات.\n🎮 تابع ألعابك المفضلة.\n🔔 استقبل إشعارات الإصدارات الجديدة.\n📦 احصل على روابط تنزيل موثوقة.",
+ tr:"GAME PULSE'a hoş geldiniz! 👋\n\nOyun güncellemelerini takip edin, beta sürümlerini keşfedin ve indirme bağlantılarına ulaşın."
+ };
+ return send(env,chat,welcome[lang]||welcome.en,inline([[{text:"🎮 OXIDE",callback_data:"service:oxide"}],[{text:TXT[lang].lang,callback_data:"menu:language"}]]));
+}
 async function channelMenu(env,chat,id,lang){const rows=[[{text:TXT[lang].add,callback_data:"channel:add"}]];const q=await env.DB.prepare("SELECT id,title FROM channels WHERE user_id=? ORDER BY id DESC").bind(id).all();for(const c of q.results||[])rows.push([{text:"📢 "+c.title,callback_data:"channel:open:"+c.id}]);rows.push([{text:TXT[lang].back,callback_data:"menu:home"}]);return send(env,chat,(q.results||[]).length?TXT[lang].oxide:TXT[lang].noChannels,inline(rows));}
 async function channelSettings(env,chat,id,channelId,lang){const c=await env.DB.prepare("SELECT * FROM channels WHERE id=? AND user_id=?").bind(channelId,id).first();if(!c)return send(env,chat,"Channel not found.");return send(env,chat,"📢 "+c.title+"\nID: "+c.chat_id+"\n\n"+(c.extra_text||"No extra text") ,inline([[{text:TXT[lang].preview,callback_data:"setting:preview:"+c.id}],[{text:TXT[lang].text,callback_data:"setting:text:"+c.id},{text:TXT[lang].image,callback_data:"setting:image:"+c.id}],[{text:TXT[lang].reset,callback_data:"setting:reset:"+c.id},{text:TXT[lang].del,callback_data:"channel:delete:"+c.id}],[{text:TXT[lang].back,callback_data:"service:oxide"}]]));}
 function adminKeyboard() {
@@ -89,83 +113,110 @@ async function adminPanel(env, chat) {
  return send(env, chat, body, adminKeyboard());
 }
 async function processUpdate(update,env){
- const msg=update.message, cb=update.callback_query;
- if(cb){const data=cb.data||"",id=cb.from.id,chat=cb.message.chat.id;const u=await user(env,id),lang=u.language||"en";await api(env.BOT_TOKEN,"answerCallbackQuery",{callback_query_id:cb.id});
- if(data==="admin:home"||data==="yoto:me"||data==="yoto:balance"||data==="yoto:bots"||data==="yoto:create"){
-  if(!env.ADMIN_ID || String(id)!==String(env.ADMIN_ID))return send(env,chat,"⛔ غير مصرح لك.");
-  return adminPanel(env,chat);
- }
- if(data==="yoto:user_home")return yotoUserMenu(env,chat,id);
- if(data==="yoto:user_connect"){
-  if(String(chat)!==String(id))return send(env,chat,"Open a private chat with @GAMEPULSE_VIPBOT, then connect Yoto there.");
-  await env.DB.prepare("UPDATE users SET state='yoto_key',state_data=NULL WHERE user_id=?").bind(id).run();
-  return send(env,chat,"Send your Yoto User API key (starts with yfa_). It will be validated and stored encrypted. Send /cancel to stop.");
- }
- if(data==="yoto:user_bots")return yotoUserBots(env,chat,id);
- if(data.startsWith("yoto:user_retry:")){
-  const uploadId=data.split(":")[2],account=await yotoAccount(env,id);
-  if(!account?.bot_id)return send(env,chat,"Connect Yoto and select a storage bot before retrying.");
-  const delivery=await env.DB.prepare("SELECT status FROM oxide_deliveries WHERE upload_id=? AND user_id=?").bind(uploadId,id).first();
-  if(!delivery||delivery.status==="published")return send(env,chat,"There is no failed delivery to retry.");
-  const job=await env.DB.prepare("SELECT status FROM oxide_uploads WHERE upload_id=?").bind(uploadId).first();
-  if(!job||!env.OXIDE_FILES||!env.OXIDE_UPLOAD_QUEUE)return send(env,chat,"The staged update is no longer available for retry.");
-  await env.DB.prepare("UPDATE oxide_deliveries SET status='pending',error=NULL WHERE upload_id=? AND user_id=?").bind(uploadId,id).run();
-  await env.OXIDE_UPLOAD_QUEUE.send({uploadId,userId:id});
-  return send(env,chat,"🔁 OXIDE delivery retry queued. I will notify you when it finishes.");
- }
- if(data.startsWith("yoto:user_select:")){
-  const botId=data.split(":")[2];
-  const row=await yotoAccount(env,id);
-  if(!row)return send(env,chat,"Connect Yoto first.");
-  try{
-   const key=await decryptYotoKey(env,row.encrypted_key);
-   const result=await yotoListBots(env,key);
-   const selected=(result.bots||[]).find(b=>String(b.bot_id)===String(botId));
-   if(!selected)return send(env,chat,"That storage bot is not part of your connected Yoto account.");
-   await env.DB.prepare("UPDATE yoto_accounts SET bot_id=? WHERE user_id=?").bind(String(botId),id).run();
-   const openBot=selected.username?"https://t.me/"+selected.username:null;
-   const rows=[];
-   if(openBot)rows.push([{text:"▶️ Open storage bot",url:openBot}]);
-   rows.push([{text:"🔗 Yoto settings",callback_data:"yoto:user_home"}],[{text:"⬅️ Home",callback_data:"menu:home"}]);
-   return send(env,chat,"✅ Yoto storage selected. Before the first upload, open your storage bot and press Start once. Future OXIDE uploads will use this storage.",inline(rows));
-  }catch(e){return send(env,chat,"❌ "+e.message);}
- }
- if(data.startsWith("lang:")){const l=data.split(":")[1];if(LANGS.includes(l)){await env.DB.prepare("UPDATE users SET language=? WHERE user_id=?").bind(l,id).run();await home(env,chat,id,l);}return;}
- if(data==="menu:language")return send(env,chat,TXT[lang].welcome,langButtons());
- if(data==="sub:verify"){if(!env.REQUIRED_CHANNEL)return home(env,chat,id,lang);const m=await api(env.BOT_TOKEN,"getChatMember",{chat_id:env.REQUIRED_CHANNEL,user_id:id});if(!m.ok||!["member","administrator","creator"].includes(m.result.status))return send(env,chat,TXT[lang].notJoined,inline([[{text:TXT[lang].verify,callback_data:"sub:verify"}]]));return home(env,chat,id,lang);}
- if(data==="menu:home")return home(env,chat,id,lang);
- if(data==="service:oxide")return channelMenu(env,chat,id,lang);
- if(data==="channel:add"){await env.DB.prepare("UPDATE users SET state='add_channel' WHERE user_id=?").bind(id).run();return send(env,chat,TXT[lang].askChannel);}
- if(data.startsWith("channel:open:"))return channelSettings(env,chat,id,Number(data.split(":")[2]),lang);
- if(data.startsWith("setting:text:")||data.startsWith("setting:image:")){const [kind,cid]=data.split(":").slice(1);await env.DB.prepare("UPDATE users SET state=?,state_data=? WHERE user_id=?").bind(kind==="text"?"edit_text":"edit_image",cid,id).run();return send(env,chat,kind==="text"?TXT[lang].askText:TXT[lang].askImage);}
- if(data.startsWith("setting:reset:")){const cid=Number(data.split(":")[2]);await env.DB.prepare("UPDATE channels SET extra_text='',image_file_id=NULL WHERE id=? AND user_id=?").bind(cid,id).run();return channelSettings(env,chat,id,cid,lang);}
- if(data.startsWith("channel:delete:")){const cid=Number(data.split(":")[2]);await env.DB.prepare("DELETE FROM channels WHERE id=? AND user_id=?").bind(cid,id).run();return channelMenu(env,chat,id,lang);}
- if(data.startsWith("setting:preview:")){const cid=Number(data.split(":")[2]);const c=await env.DB.prepare("SELECT * FROM channels WHERE id=? AND user_id=?").bind(cid,id).first();if(c){const text="━━━━━━━━━━━━━━━━━━━━\n⚡ New Beta for Oxide: Survival Island!\n\n⚙️ VERSION | Pending\n\n✨ What's new.\nUpdate notes will appear when a verified source is connected.\n━━━━━━━━━━━━━━━━━━━━\nANDROID"+(c.extra_text?"\n\n"+c.extra_text:"");if(c.image_file_id)await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:c.image_file_id,caption:text.slice(0,1024)});else await send(env,chat,text);}return;}
- }
- if(!msg||!msg.from)return;const id=msg.from.id,chat=msg.chat.id,u=await user(env,id),lang=u.language||"en",text=msg.text||"";
- if(text==="/admin"){
-  if(!env.ADMIN_ID || String(id)!==String(env.ADMIN_ID))return send(env,chat,"⛔ غير مصرح لك باستخدام لوحة المدير.");
-  return adminPanel(env,chat);
- }
- if(text.startsWith("/start")){if(!u.language)return send(env,chat,TXT.en.welcome,langButtons());if(env.REQUIRED_CHANNEL){const m=await api(env.BOT_TOKEN,"getChatMember",{chat_id:env.REQUIRED_CHANNEL,user_id:id});if(!m.ok||!["member","administrator","creator"].includes(m.result.status))return send(env,chat,TXT[lang].sub,inline([[{text:TXT[lang].verify,callback_data:"sub:verify"}]]));}return home(env,chat,id,lang);}
- if(text==="/cancel"){await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();return send(env,chat,"Cancelled.");}
- if(u.state==="yoto_key"){
-  if(msg.chat.type!=="private"){await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:msg.message_id}).catch(()=>null);return send(env,chat,"For security, connect Yoto only in a private chat with this bot. The submitted message was removed if Telegram allowed it.");}
-  await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:msg.message_id}).catch(()=>null);
-  if(!text.startsWith("yfa_"))return send(env,chat,"❌ This does not look like a Yoto User API key. The submitted message was removed when Telegram allowed it. Send a valid key again or /cancel.");
-  try{
-   if(!env.YOTO_ENCRYPTION_KEY)throw new Error("The bot administrator has not configured encrypted credential storage yet.");
-   await yotoGetMe(env,text);
-   const encrypted=await encryptYotoKey(env,text);
-   await ensureYotoTables(env);
-   await env.DB.prepare("INSERT INTO yoto_accounts(user_id,encrypted_key,bot_id) VALUES(?,?,NULL) ON CONFLICT(user_id) DO UPDATE SET encrypted_key=excluded.encrypted_key,bot_id=NULL,connected_at=CURRENT_TIMESTAMP").bind(id,encrypted).run();
+ const msg=update.message,cb=update.callback_query;
+ const FLOW={
+  en:{choose:"🌍 Choose your language:",oxide:"🎮 OXIDE\\nChoose your platform:",yoto:"☁️ Send your Yoto Files API Key. It will be verified and stored encrypted. Send /cancel to stop.",keybad:"❌ The Yoto API Key could not be verified. Please try again.",nobots:"No storage bots found. Create one in Yoto Files and try again.",bots:"✅ Yoto connected. Choose your storage bot:",botok:"✅ Yoto connected successfully!\\n\\nAdd @GAMEPULSE_VIPBOT to your Telegram channel as an administrator with permission to post, then send the channel @username or ID.",badchannel:"❌ I cannot access that channel. Check that I am an administrator with posting permission, then send its @username or ID again.",template:"✅ Channel connected!\\n\\n✏️ Send your post text. Use:\\n/إصدار — game version\\n/مميزات — update notes\\n/رابط — clickable Android download link\\n\\nSend the complete post text now.",photo:"🖼️ Send a photo for your update posts, or press Skip.",skip:"⏭️ Skip",done:"🎉 Setup completed!\\n\\nYour Yoto account, channel, and post template have been saved. GAME PULSE is ready.",notready:"This platform is not available yet. Please choose ANDROID for now.",saved:"✅ Saved successfully.",settings:"⚙️ Publishing settings",edit:"✏️ Edit post text",image:"🖼️ Change post photo",another:"📢 Add another channel",cancel:"Cancelled."},
+  ru:{choose:"🌍 Выберите язык:",oxide:"🎮 OXIDE\\nВыберите платформу:",yoto:"☁️ Отправьте API Key Yoto Files. Он будет проверен и сохранён в зашифрованном виде. /cancel — отмена.",keybad:"❌ Не удалось проверить API Key Yoto. Попробуйте ещё раз.",nobots:"Боты хранения не найдены. Создайте бота в Yoto Files.",bots:"✅ Yoto подключён. Выберите бота хранения:",botok:"✅ Yoto подключён!\\n\\nДобавьте @GAMEPULSE_VIPBOT в канал администратором с правом публикации, затем отправьте @username или ID канала.",badchannel:"❌ Нет доступа к каналу. Проверьте права администратора и отправьте @username или ID ещё раз.",template:"✅ Канал подключён!\\n\\n✏️ Отправьте текст публикации. Команды:\\n/إصدار — версия\\n/مميزات — описание обновления\\n/رابط — ссылка Android\\n\\nОтправьте полный текст.",photo:"🖼️ Отправьте фото для публикаций или нажмите «Пропустить».",skip:"⏭️ Пропустить",done:"🎉 Настройка завершена! Аккаунт Yoto, канал и шаблон сохранены.",notready:"Эта платформа пока недоступна. Выберите ANDROID.",saved:"✅ Сохранено.",settings:"⚙️ Настройки публикации",edit:"✏️ Изменить текст",image:"🖼️ Изменить фото",another:"📢 Добавить канал",cancel:"Отменено."},
+  ar:{choose:"🌍 اختر لغتك:",oxide:"🎮 OXIDE\\nاختر المنصة:",yoto:"☁️ أرسل API Key الخاص بك من Yoto Files. سيتم التحقق منه وحفظه بشكل مشفّر. أرسل /cancel للإلغاء.",keybad:"❌ لم نتمكن من التحقق من مفتاح Yoto. تأكد منه وأرسله مجدداً.",nobots:"لم نعثر على بوت تخزين في حسابك. أنشئ بوتاً في Yoto Files ثم حاول مجدداً.",bots:"✅ تم ربط حساب Yoto. اختر بوت التخزين:",botok:"✅ تم ربط Yoto بنجاح!\\n\\nأضف @GAMEPULSE_VIPBOT إلى قناتك كمشرف مع صلاحية النشر، ثم أرسل @username القناة أو معرّفها الرقمي.",badchannel:"❌ لم أتمكن من الوصول إلى القناة. تأكد من صلاحية المشرف والنشر ثم أرسل @username أو المعرّف مجدداً.",template:"✅ تم ربط القناة!\\n\\n✏️ أرسل نص المنشور. استخدم الأوامر:\\n/إصدار — رقم الإصدار\\n/مميزات — مميزات التحديث\\n/رابط — رابط تنزيل Android قابل للضغط\\n\\nأرسل نص المنشور كاملاً الآن.",photo:"🖼️ أرسل صورة لتظهر مع منشورات التحديث، أو اضغط تخطي للمتابعة دون صورة.",skip:"⏭️ تخطي",done:"🎉 اكتمل الإعداد! تم حفظ حساب Yoto والقناة وقالب المنشور. GAME PULSE جاهز.",notready:"هذه المنصة غير متاحة حالياً. اختر ANDROID الآن.",saved:"✅ تم الحفظ بنجاح.",settings:"⚙️ إعدادات النشر",edit:"✏️ تعديل نص المنشور",image:"🖼️ تغيير صورة المنشور",another:"📢 إضافة قناة أخرى",cancel:"تم الإلغاء."},
+  tr:{choose:"🌍 Dilinizi seçin:",oxide:"🎮 OXIDE\\nPlatformunuzu seçin:",yoto:"☁️ Yoto Files API Key'inizi gönderin. Doğrulanıp şifreli saklanacaktır. İptal için /cancel.",keybad:"❌ Yoto API Key doğrulanamadı. Tekrar deneyin.",nobots:"Depolama botu bulunamadı. Yoto Files'ta bir bot oluşturun.",bots:"✅ Yoto bağlandı. Depolama botunuzu seçin:",botok:"✅ Yoto bağlandı!\\n\\n@GAMEPULSE_VIPBOT botunu kanalınıza gönderi izni olan yönetici olarak ekleyin ve kanal @username veya ID gönderin.",badchannel:"❌ Kanala erişemiyorum. Yönetici ve gönderi iznini kontrol edip @username veya ID'yi tekrar gönderin.",template:"✅ Kanal bağlandı!\\n\\n✏️ Gönderi metninizi gönderin. Komutlar:\\n/إصدار — sürüm\\n/مميزات — yenilikler\\n/رابط — tıklanabilir Android bağlantısı\\n\\nTam metni gönderin.",photo:"🖼️ Gönderiler için fotoğraf gönderin veya Atla'ya basın.",skip:"⏭️ Atla",done:"🎉 Kurulum tamamlandı! Yoto hesabı, kanal ve şablon kaydedildi.",notready:"Bu platform henüz hazır değil. Şimdilik ANDROID seçin.",saved:"✅ Kaydedildi.",settings:"⚙️ Yayın ayarları",edit:"✏️ Metni düzenle",image:"🖼️ Fotoğrafı değiştir",another:"📢 Başka kanal ekle",cancel:"İptal edildi."}
+ };
+ if(cb){
+  const data=cb.data||"",id=cb.from.id,chat=cb.message.chat.id,u=await user(env,id),lang=u.language||"en",t=FLOW[lang]||FLOW.en;
+  await api(env.BOT_TOKEN,"answerCallbackQuery",{callback_query_id:cb.id});
+  if(data.startsWith("lang:")){
+   const l=data.split(":")[1];if(!LANGS.includes(l))return;
+   await env.DB.prepare("UPDATE users SET language=?,state=NULL,state_data=NULL WHERE user_id=?").bind(l,id).run();
+   return replaceScreen(env,chat,cb.message,homeText(l),inline([[{text:"🎮 OXIDE",callback_data:"service:oxide"}]]));
+  }
+  if(data==="menu:language")return replaceScreen(env,chat,cb.message,t.choose,langButtons());
+  if(data==="service:oxide")return replaceScreen(env,chat,cb.message,t.oxide,inline([[{text:"🤖 ANDROID",callback_data:"platform:ANDROID"}],[{text:"🍎 IOS",callback_data:"platform:IOS"}],[{text:"💻 PC",callback_data:"platform:PC"}]]));
+  if(data.startsWith("platform:")){
+   if(data.split(":")[1]!=="ANDROID")return replaceScreen(env,chat,cb.message,t.notready,inline([[{text:"🤖 ANDROID",callback_data:"platform:ANDROID"}]]));
+   await env.DB.prepare("UPDATE users SET state='yoto_key',state_data='ANDROID' WHERE user_id=?").bind(id).run();
+   return replaceScreen(env,chat,cb.message,t.yoto);
+  }
+  if(data.startsWith("yoto:select:")){
+   const botId=data.split(":")[2],row=await yotoAccount(env,id);if(!row)return replaceScreen(env,chat,cb.message,t.yoto);
+   try{
+    const key=await decryptYotoKey(env,row.encrypted_key),list=await yotoListBots(env,key);
+    const selected=(list.bots||[]).find(x=>String(x.bot_id)===String(botId));if(!selected)throw new Error("Storage bot not found");
+    await env.DB.prepare("UPDATE yoto_accounts SET bot_id=? WHERE user_id=?").bind(String(botId),id).run();
+    await env.DB.prepare("UPDATE users SET state='add_channel',state_data='ANDROID' WHERE user_id=?").bind(id).run();
+    return replaceScreen(env,chat,cb.message,t.botok);
+   }catch(e){return replaceScreen(env,chat,cb.message,"❌ "+e.message);}
+  }
+  if(data==="setup:image_skip"){
    await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();
-   return send(env,chat,"✅ Yoto account connected securely. Now choose your storage bot.",inline([[{text:"🗃 Choose storage bot",callback_data:"yoto:user_bots"}]]));
-  }catch(e){return send(env,chat,"❌ Yoto connection failed: "+e.message+"\nYour key was not saved.");}
+   return replaceScreen(env,chat,cb.message,t.done,inline([[{text:t.edit,callback_data:"settings:template"}],[{text:t.image,callback_data:"settings:image"}],[{text:t.another,callback_data:"settings:add_channel"}]]));
+  }
+  if(data==="settings:template"){await env.DB.prepare("UPDATE users SET state='edit_template',state_data=NULL WHERE user_id=?").bind(id).run();return replaceScreen(env,chat,cb.message,t.template);}
+  if(data==="settings:image"){await env.DB.prepare("UPDATE users SET state='edit_image',state_data=NULL WHERE user_id=?").bind(id).run();return replaceScreen(env,chat,cb.message,t.photo,inline([[{text:t.skip,callback_data:"setup:image_skip"}]]));}
+  if(data==="settings:add_channel"){await env.DB.prepare("UPDATE users SET state='add_channel',state_data='ANDROID' WHERE user_id=?").bind(id).run();return replaceScreen(env,chat,cb.message,t.botok);}
+  if(data==="admin:home"||data==="yoto:me"||data==="yoto:balance"||data==="yoto:bots"||data==="yoto:create"){
+   if(!env.ADMIN_ID||String(id)!==String(env.ADMIN_ID))return replaceScreen(env,chat,cb.message,"⛔ Not authorized.");
+   return adminPanel(env,chat);
+  }
+  return;
  }
- if(u.state==="add_channel"&&text){try{const g=await api(env.BOT_TOKEN,"getChat",{chat_id:text});if(!g.ok)throw 0;const me=await api(env.BOT_TOKEN,"getMe",{});const m=await api(env.BOT_TOKEN,"getChatMember",{chat_id:g.result.id,user_id:me.result.id});if(!m.ok||!["administrator","creator"].includes(m.result.status)||m.result.can_post_messages===false)throw 0;await env.DB.prepare("INSERT OR IGNORE INTO channels(user_id,chat_id,title,username) VALUES(?,?,?,?)").bind(id,String(g.result.id),g.result.title||String(g.result.id),g.result.username||null).run();await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();return send(env,chat,TXT[lang].added);}catch{return send(env,chat,TXT[lang].badChannel);}}
- if(u.state==="edit_text"){await env.DB.prepare("UPDATE channels SET extra_text=? WHERE id=? AND user_id=?").bind(text,u.state_data,id).run();await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();return send(env,chat,TXT[lang].saved);}
- if(u.state==="edit_image"&&msg.photo){await env.DB.prepare("UPDATE channels SET image_file_id=? WHERE id=? AND user_id=?").bind(msg.photo[msg.photo.length-1].file_id,u.state_data,id).run();await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();return send(env,chat,TXT[lang].saved);}
+ if(!msg||!msg.from)return;
+ const id=msg.from.id,chat=msg.chat.id,u=await user(env,id),lang=u.language||"en",t=FLOW[lang]||FLOW.en,text=msg.text||"";
+ if(text==="/admin"){if(!env.ADMIN_ID||String(id)!==String(env.ADMIN_ID))return send(env,chat,"⛔ Not authorized.");return adminPanel(env,chat);}
+ if(text.startsWith("/start")){
+  await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();
+  if(!u.language)return send(env,chat,FLOW.en.choose,langButtons());
+  return home(env,chat,id,lang);
+ }
+ if(text==="/language")return send(env,chat,t.choose,langButtons());
+ if(text==="/cancel"){
+  await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();
+  await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:msg.message_id}).catch(()=>null);
+  return send(env,chat,t.cancel);
+ }
+ if(u.state==="yoto_key"){
+  await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:msg.message_id}).catch(()=>null);
+  if(msg.chat.type!=="private")return send(env,chat,"Send your Yoto API Key in a private chat for security.");
+  try{
+   if(!text.startsWith("yfa_")||!env.YOTO_ENCRYPTION_KEY)throw new Error("Invalid key or encryption is not configured");
+   await yotoGetMe(env,text);
+   const encrypted=await encryptYotoKey(env,text);await ensureYotoTables(env);
+   await env.DB.prepare("INSERT INTO yoto_accounts(user_id,encrypted_key,bot_id) VALUES(?,?,NULL) ON CONFLICT(user_id) DO UPDATE SET encrypted_key=excluded.encrypted_key,bot_id=NULL,connected_at=CURRENT_TIMESTAMP").bind(id,encrypted).run();
+   const bots=await yotoListBots(env,text),list=Array.isArray(bots.bots)?bots.bots:[];
+   if(!list.length)return send(env,chat,t.nobots);
+   const rows=list.map(bot=>[{text:"🤖 "+(bot.username?"@"+bot.username:"Yoto storage")+" · "+bot.bot_id,callback_data:"yoto:select:"+bot.bot_id}]);
+   return send(env,chat,t.bots,inline(rows));
+  }catch(e){return send(env,chat,t.keybad);}
+ }
+ if(u.state==="add_channel"&&text){
+  await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:msg.message_id}).catch(()=>null);
+  try{
+   const g=await api(env.BOT_TOKEN,"getChat",{chat_id:text.trim()});if(!g.ok)throw new Error("channel unavailable");
+   const me=await api(env.BOT_TOKEN,"getMe",{}),m=await api(env.BOT_TOKEN,"getChatMember",{chat_id:g.result.id,user_id:me.result.id});
+   if(!m.ok||!["administrator","creator"].includes(m.result.status)||m.result.can_post_messages===false)throw new Error("missing posting rights");
+   const prior=await env.DB.prepare("SELECT id FROM channels WHERE user_id=? AND chat_id=?").bind(id,String(g.result.id)).first();
+   if(prior)await env.DB.prepare("UPDATE channels SET title=?,username=? WHERE id=? AND user_id=?").bind(g.result.title||String(g.result.id),g.result.username||null,prior.id,id).run();
+   else await env.DB.prepare("INSERT INTO channels(user_id,chat_id,title,username,platform) VALUES(?,?,?,?,?)").bind(id,String(g.result.id),g.result.title||String(g.result.id),g.result.username||null,"ANDROID").run();
+   await env.DB.prepare("UPDATE users SET state='edit_template',state_data=NULL WHERE user_id=?").bind(id).run();
+   return send(env,chat,t.template);
+  }catch(e){return send(env,chat,t.badchannel);}
+ }
+ if(u.state==="edit_template"&&text){
+  await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:msg.message_id}).catch(()=>null);
+  const c=await env.DB.prepare("SELECT id FROM channels WHERE user_id=? ORDER BY id DESC LIMIT 1").bind(id).first();
+  if(c)await env.DB.prepare("UPDATE channels SET post_template=? WHERE id=? AND user_id=?").bind(text.slice(0,3500),c.id,id).run();
+  await env.DB.prepare("UPDATE users SET state='edit_image',state_data=NULL WHERE user_id=?").bind(id).run();
+  return send(env,chat,t.photo,inline([[{text:t.skip,callback_data:"setup:image_skip"}]]));
+ }
+ if(u.state==="edit_image"&&msg.photo?.length){
+  await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:msg.message_id}).catch(()=>null);
+  const c=await env.DB.prepare("SELECT id FROM channels WHERE user_id=? ORDER BY id DESC LIMIT 1").bind(id).first();
+  if(c)await env.DB.prepare("UPDATE channels SET image_file_id=? WHERE id=? AND user_id=?").bind(msg.photo[msg.photo.length-1].file_id,c.id,id).run();
+  await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();
+  return send(env,chat,t.done,inline([[{text:t.edit,callback_data:"settings:template"}],[{text:t.image,callback_data:"settings:image"}],[{text:t.another,callback_data:"settings:add_channel"}]]));
+ }
+}
+function homeText(lang){
+ const x={en:"Welcome to GAME PULSE! 👋\n\nYour smart place to follow game releases, discover beta versions, and get download links.\n\n🚀 Discover the latest updates.\n🎮 Follow your favorite games.\n🔔 Receive release notifications.\n📦 Get trusted download links.",ru:"Добро пожаловать в GAME PULSE! 👋\n\nСледите за обновлениями игр, бета-версиями и ссылками на скачивание.",ar:"أهلاً بك في GAME PULSE! 👋\n\nمنصتك الذكية لمتابعة إصدارات الألعاب، واكتشاف النسخ التجريبية، والحصول على روابط التنزيل المباشرة.\n\n🚀 اكتشف آخر التحديثات.\n🎮 تابع ألعابك المفضلة.\n🔔 استقبل إشعارات الإصدارات الجديدة.\n📦 احصل على روابط تنزيل موثوقة.",tr:"GAME PULSE'a hoş geldiniz! 👋\n\nOyun güncellemelerini takip edin, beta sürümlerini keşfedin ve indirme bağlantılarına ulaşın."};
+ return x[lang]||x.en;
 }
 
 const INGEST_PART_BYTES = 8 * 1024 * 1024;
@@ -259,24 +310,13 @@ async function handleDownload(request,env,url){
 function htmlEscape(value){
  return String(value??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
 }
-function buildOxidePost(version,notes,link,extra){
- const header=[
- "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
- "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
- "⚡ New Beta for Oxide: Survival Island!",
- "",
- "⚙️ VERSION | "+htmlEscape(version),
- "",
- "✨What's new."
- ].join("\n");
- const footer=[
- "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
- '<a href="'+htmlEscape(link)+'">ANDROID</a>',
- "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
- ].join("\n");
- const suffix=extra?"\n\n"+htmlEscape(extra).slice(0,500):"";
- const available=Math.max(0,4096-header.length-footer.length-suffix.length-2);
- return header+"\n"+htmlEscape(notes||"New update available.").slice(0,available)+"\n"+footer+suffix;
+function htmlEscape(value){return String(value??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
+function buildOxidePost(version,notes,link,extra,template){
+ const fallback="━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\\n⚡ New Beta for Oxide: Survival Island!\\n\\n⚙️ VERSION | /إصدار\\n\\n✨What's new.\\n/مميزات\\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\\n/رابط\\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━";
+ let post=htmlEscape(template||fallback);
+ post=post.replaceAll("/إصدار",htmlEscape(version)).replaceAll("/مميزات",htmlEscape(notes||"New update available.")).replaceAll("/رابط",'<a href="'+htmlEscape(link)+'">ANDROID</a>');
+ if(extra)post+="\\n\\n"+htmlEscape(extra).slice(0,500);
+ return post.slice(0,4096);
 }
 async function readOxideRange(env, uploadId, offset, length) {
  const output=new Uint8Array(length);
@@ -324,8 +364,13 @@ async function processOxideUpload(uploadId,env,origin){
   await env.DB.prepare("INSERT OR IGNORE INTO oxide_channel_deliveries(upload_id,user_id,channel_id,status) VALUES(?,?,?,'pending')").bind(uploadId,channel.user_id,channel.id).run();
   const prior=await env.DB.prepare("SELECT status FROM oxide_channel_deliveries WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,channel.user_id,channel.id).first();
   if(prior?.status==="published")continue;
-  const post=buildOxidePost(job.version,job.notes,link,channel.extra_text);
-  const result=await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.chat_id,text:post,parse_mode:"HTML",disable_web_page_preview:false});
+  const post=buildOxidePost(job.version,job.notes,link,channel.extra_text,channel.post_template);
+  let result;
+  if(channel.image_file_id&&post.length<=1024)result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:channel.image_file_id,caption:post,parse_mode:"HTML"});
+  else{
+   if(channel.image_file_id)await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:channel.image_file_id}).catch(()=>null);
+   result=await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.chat_id,text:post,parse_mode:"HTML",disable_web_page_preview:false});
+  }
   if(!result?.ok)throw new Error(result?.description||"Telegram channel publish failed");
   await env.DB.prepare("UPDATE oxide_channel_deliveries SET status='published' WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,channel.user_id,channel.id).run();
   published++;

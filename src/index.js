@@ -213,8 +213,9 @@ async function handleIngest(request,env,url){
   if(!job)return json({ok:false,error:"upload_not_found"},404);
   if(job.status==="complete"||job.status==="queued")return json({ok:true,status:job.status});
   for(let i=0;i<job.parts;i++){if(!await env.OXIDE_FILES.head("oxide/"+uploadId+"/"+i))return json({ok:false,error:"missing_part",part:i},409);}
-  await env.OXIDE_UPLOAD_QUEUE.send({uploadId,origin:url.origin});
   await env.DB.prepare("UPDATE oxide_uploads SET status='queued' WHERE upload_id=?").bind(uploadId).run();
+  try { await env.OXIDE_UPLOAD_QUEUE.send({uploadId,origin:url.origin}); }
+  catch(error) { await env.DB.prepare("UPDATE oxide_uploads SET status='receiving' WHERE upload_id=?").bind(uploadId).run(); throw error; }
   return json({ok:true,status:"queued"});
  }
  return json({ok:false,error:"not_found"},404);
@@ -250,7 +251,7 @@ async function handleDownload(request,env,url){
   "Content-Type":"application/zip",
   "Content-Length":String(job.file_size),
   "Content-Disposition":'attachment; filename="'+filename+'"',
-  "Cache-Control":"public, max-age=3600",
+  "Cache-Control":"private, no-store",
   "X-Content-Type-Options":"nosniff"
  }});
 }

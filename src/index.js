@@ -159,6 +159,7 @@ async function processUpdate(update,env){
 
 const INGEST_PART_BYTES = 8 * 1024 * 1024;
 async function ensureIngestTables(env) {
+  await ensureYotoTables(env);
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS oxide_uploads (upload_id TEXT PRIMARY KEY, filename TEXT NOT NULL, file_size INTEGER NOT NULL, version TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', part_size INTEGER NOT NULL, parts INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'receiving', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS oxide_deliveries (upload_id TEXT NOT NULL, user_id INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', material_url TEXT, error TEXT, PRIMARY KEY(upload_id,user_id))").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS oxide_channel_deliveries (upload_id TEXT NOT NULL, user_id INTEGER NOT NULL, channel_id INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', PRIMARY KEY(upload_id,user_id,channel_id))").run();

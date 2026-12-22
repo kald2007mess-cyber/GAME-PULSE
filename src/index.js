@@ -163,7 +163,7 @@ async function processUpdate(update,env){
    return replaceScreen(env,chat,cb.message,homeText(l),inline([[{text:"🎮 OXIDE",callback_data:"service:oxide"}]]));
   }
   if(data==="menu:language")return replaceScreen(env,chat,cb.message,t.choose,langButtons());
-  if(data==="service:oxide")return replaceScreen(env,chat,cb.message,t.oxide,inline([[{text:"🤖 ANDROID",callback_data:"platform:ANDROID"}],[{text:"🍎 IOS",callback_data:"platform:IOS"}],[{text:"💻 PC",callback_data:"platform:PC"}]]));
+  if(data==="service:oxide"){const account=await yotoAccount(env,id);if(account?.bot_id)return channelMenu(env,chat,id,lang);return replaceScreen(env,chat,cb.message,t.oxide,inline([[{text:"🤖 ANDROID",callback_data:"platform:ANDROID"}],[{text:"🍎 IOS",callback_data:"platform:IOS"}],[{text:"💻 PC",callback_data:"platform:PC"}]]));}
   if(data.startsWith("platform:")){
    if(data.split(":")[1]!=="ANDROID")return replaceScreen(env,chat,cb.message,t.notready,inline([[{text:"🤖 ANDROID",callback_data:"platform:ANDROID"}]]));
    await env.DB.prepare("UPDATE users SET state='yoto_key',state_data='ANDROID' WHERE user_id=?").bind(id).run();
@@ -176,19 +176,44 @@ async function processUpdate(update,env){
     const selected=(list.bots||[]).find(x=>String(x.bot_id)===String(botId));if(!selected)throw new Error("Storage bot not found");
     await env.DB.prepare("UPDATE yoto_accounts SET bot_id=? WHERE user_id=?").bind(String(botId),id).run();
     await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();
-    return replaceScreen(env,chat,cb.message,t.botok,inline([[{text:t.add,callback_data:"channel:add"}]]));
+    return channelMenu(env,chat,id,lang);
    }catch(e){return replaceScreen(env,chat,cb.message,"❌ "+e.message);}
   }
-  if(data==="channel:add"){
+  if(data==="yoto:replace"){
+   const row=await yotoAccount(env,id);if(!row)return replaceScreen(env,chat,cb.message,t.yoto);
+   try{
+    const key=await decryptYotoKey(env,row.encrypted_key),result=await yotoListBots(env,key),bots=Array.isArray(result.bots)?result.bots:[];
+    if(!bots.length)return replaceScreen(env,chat,cb.message,t.nobots);
+    const rows=bots.map(b=>[{text:(String(row.bot_id)===String(b.bot_id)?"✅ ":"🤖 ")+(b.username?"@"+b.username:"Yoto storage")+" · "+b.bot_id,callback_data:"yoto:replace_select:"+b.bot_id}]);
+    rows.push([{text:TXT[lang].back,callback_data:"service:oxide"}]);
+    return replaceScreen(env,chat,cb.message,lang==="ar"?"اختر بوت التخزين الجديد:":lang==="ru"?"Выберите нового бота хранения:":lang==="tr"?"Yeni depolama botunu seçin:":"Choose your new storage bot:",inline(rows));
+   }catch(e){return replaceScreen(env,chat,cb.message,t.keybad);}
+  }
+  if(data.startsWith("yoto:replace_select:")){
+   const botId=data.split(":")[2],row=await yotoAccount(env,id);if(!row)return replaceScreen(env,chat,cb.message,t.yoto);
+   try{
+    const key=await decryptYotoKey(env,row.encrypted_key),result=await yotoListBots(env,key),selected=(result.bots||[]).find(b=>String(b.bot_id)===String(botId));if(!selected)throw new Error("Storage bot not found");
+    await env.DB.prepare("UPDATE yoto_accounts SET bot_id=? WHERE user_id=?").bind(String(botId),id).run();
+    return channelMenu(env,chat,id,lang);
+   }catch(e){return replaceScreen(env,chat,cb.message,"❌ "+e.message);}
+  }
+  if(data.startsWith("channel:open:"))return channelSettings(env,chat,id,Number(data.split(":")[2]),lang);
+  if(data.startsWith("channel:toggle:")){
+   const channelId=Number(data.split(":")[2]);
+   await env.DB.prepare("UPDATE channels SET publishing_enabled=CASE WHEN publishing_enabled=0 THEN 1 ELSE 0 END WHERE id=? AND user_id=?").bind(channelId,id).run();
+   return channelSettings(env,chat,id,channelId,lang);
+  }
+  if(data==="channel:add"||data==="settings:add_channel"){
    await env.DB.prepare("UPDATE users SET state='add_channel',state_data='ANDROID' WHERE user_id=?").bind(id).run();
-   return replaceScreen(env,chat,cb.message,t.botok);
+   const prompt=lang==="ar"?"📢 ربط قناة للنشر التلقائي\n\n1️⃣ أضف @GAMEPULSE_VIPBOT إلى قناتك كمشرف.\n2️⃣ امنحه صلاحية نشر الرسائل.\n3️⃣ أرسل رابط القناة أو اسم المستخدم.\n\nمثال: @MyGamingChannel أو https://t.me/MyGamingChannel\n\n🔒 لن تتم إضافة القناة إلا بعد التحقق من صلاحيات البوت.":lang==="ru"?"📢 Подключение канала\n\n1️⃣ Добавьте @GAMEPULSE_VIPBOT в канал как администратора.\n2️⃣ Разрешите публикацию сообщений.\n3️⃣ Отправьте ссылку или @username канала.\n\nПример: @MyGamingChannel или https://t.me/MyGamingChannel\n\n🔒 Канал будет добавлен только после проверки прав.":lang==="tr"?"📢 Kanal bağlama\n\n1️⃣ @GAMEPULSE_VIPBOT botunu kanalınıza yönetici olarak ekleyin.\n2️⃣ Mesaj gönderme izni verin.\n3️⃣ Kanal bağlantısını veya @username gönderin.\n\nÖrnek: @MyGamingChannel veya https://t.me/MyGamingChannel\n\n🔒 Kanal yalnızca izinler doğrulandıktan sonra eklenir.":"📢 Connect a publishing channel\n\n1️⃣ Add @GAMEPULSE_VIPBOT to your channel as an administrator.\n2️⃣ Grant permission to post messages.\n3️⃣ Send the channel link or @username.\n\nExample: @MyGamingChannel or https://t.me/MyGamingChannel\n\n🔒 The channel is added only after permissions are verified.";
+   return replaceScreen(env,chat,cb.message,prompt);
   }
   if(data==="setup:image_skip"){
    await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();
    return replaceScreen(env,chat,cb.message,t.done,inline([[{text:t.edit,callback_data:"settings:template"}],[{text:t.image,callback_data:"settings:image"}],[{text:t.another,callback_data:"settings:add_channel"}]]));
   }
-  if(data==="settings:template"){await env.DB.prepare("UPDATE users SET state='edit_template',state_data=NULL WHERE user_id=?").bind(id).run();return replaceScreen(env,chat,cb.message,t.template);}
-  if(data==="settings:image"){await env.DB.prepare("UPDATE users SET state='edit_image',state_data=NULL WHERE user_id=?").bind(id).run();return replaceScreen(env,chat,cb.message,t.photo,inline([[{text:t.skip,callback_data:"setup:image_skip"}]]));}
+  if(data.startsWith("setting:text:")||data==="settings:template"){const channelId=data.startsWith("setting:text:")?Number(data.split(":")[2]):null;await env.DB.prepare("UPDATE users SET state='edit_template',state_data=? WHERE user_id=?").bind(channelId?String(channelId):null,id).run();return replaceScreen(env,chat,cb.message,t.template);}
+  if(data.startsWith("setting:image:")||data==="settings:image"){const channelId=data.startsWith("setting:image:")?Number(data.split(":")[2]):null;await env.DB.prepare("UPDATE users SET state='edit_image',state_data=? WHERE user_id=?").bind(channelId?String(channelId):null,id).run();return replaceScreen(env,chat,cb.message,t.photo,inline([[{text:t.skip,callback_data:"setup:image_skip"}]]));}
   if(data==="settings:add_channel"){await env.DB.prepare("UPDATE users SET state='add_channel',state_data='ANDROID' WHERE user_id=?").bind(id).run();return replaceScreen(env,chat,cb.message,t.botok);}
   if(data==="admin:home"||data==="yoto:me"||data==="yoto:balance"||data==="yoto:bots"||data==="yoto:create"){
    if(!env.ADMIN_ID||String(id)!==String(env.ADMIN_ID))return replaceScreen(env,chat,cb.message,"⛔ Not authorized.");
@@ -226,29 +251,34 @@ async function processUpdate(update,env){
  if(u.state==="add_channel"&&text){
   await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:msg.message_id}).catch(()=>null);
   try{
-   const g=await api(env.BOT_TOKEN,"getChat",{chat_id:text.trim()});if(!g.ok)throw new Error("channel unavailable");
+   const raw=text.trim().replace(/^https?:\/\/(www\.)?t\.me\//i,"").replace(/^\//,"");
+   const chatRef=raw.startsWith("@")||/^-?\d+$/.test(raw)?raw:"@"+raw;
+   const g=await api(env.BOT_TOKEN,"getChat",{chat_id:chatRef});if(!g.ok)throw new Error("channel unavailable");
    const me=await api(env.BOT_TOKEN,"getMe",{}),m=await api(env.BOT_TOKEN,"getChatMember",{chat_id:g.result.id,user_id:me.result.id});
-   if(!m.ok||!["administrator","creator"].includes(m.result.status)||m.result.can_post_messages===false)throw new Error("missing posting rights");
+   if(!m.ok||!["administrator","creator"].includes(m.result.status)||(m.result.status==="administrator"&&m.result.can_post_messages===false))throw new Error("missing posting rights");
    const prior=await env.DB.prepare("SELECT id FROM channels WHERE user_id=? AND chat_id=?").bind(id,String(g.result.id)).first();
    if(prior)await env.DB.prepare("UPDATE channels SET title=?,username=? WHERE id=? AND user_id=?").bind(g.result.title||String(g.result.id),g.result.username||null,prior.id,id).run();
    else await env.DB.prepare("INSERT INTO channels(user_id,chat_id,title,username,platform) VALUES(?,?,?,?,?)").bind(id,String(g.result.id),g.result.title||String(g.result.id),g.result.username||null,"ANDROID").run();
-   await env.DB.prepare("UPDATE users SET state='edit_template',state_data=NULL WHERE user_id=?").bind(id).run();
-   return send(env,chat,t.template);
+   await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();
+   const created=prior||await env.DB.prepare("SELECT id FROM channels WHERE user_id=? AND chat_id=?").bind(id,String(g.result.id)).first();
+   return channelSettings(env,chat,id,created.id,lang);
   }catch(e){return send(env,chat,t.badchannel);}
  }
  if(u.state==="edit_template"&&text){
   await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:msg.message_id}).catch(()=>null);
-  const c=await env.DB.prepare("SELECT id FROM channels WHERE user_id=? ORDER BY id DESC LIMIT 1").bind(id).first();
+  const channelId=Number(u.state_data)||null;
+  const c=channelId?await env.DB.prepare("SELECT id FROM channels WHERE id=? AND user_id=?").bind(channelId,id).first():await env.DB.prepare("SELECT id FROM channels WHERE user_id=? ORDER BY id DESC LIMIT 1").bind(id).first();
   if(c)await env.DB.prepare("UPDATE channels SET post_template=? WHERE id=? AND user_id=?").bind(text.slice(0,3500),c.id,id).run();
-  await env.DB.prepare("UPDATE users SET state='edit_image',state_data=NULL WHERE user_id=?").bind(id).run();
+  await env.DB.prepare("UPDATE users SET state='edit_image',state_data=? WHERE user_id=?").bind(c?String(c.id):null,id).run();
   return send(env,chat,t.photo,inline([[{text:t.skip,callback_data:"setup:image_skip"}]]));
  }
  if(u.state==="edit_image"&&msg.photo?.length){
   await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:msg.message_id}).catch(()=>null);
-  const c=await env.DB.prepare("SELECT id FROM channels WHERE user_id=? ORDER BY id DESC LIMIT 1").bind(id).first();
+  const channelId=Number(u.state_data)||null;
+  const c=channelId?await env.DB.prepare("SELECT id FROM channels WHERE id=? AND user_id=?").bind(channelId,id).first():await env.DB.prepare("SELECT id FROM channels WHERE user_id=? ORDER BY id DESC LIMIT 1").bind(id).first();
   if(c)await env.DB.prepare("UPDATE channels SET image_file_id=? WHERE id=? AND user_id=?").bind(msg.photo[msg.photo.length-1].file_id,c.id,id).run();
   await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();
-  return send(env,chat,t.done,inline([[{text:t.edit,callback_data:"settings:template"}],[{text:t.image,callback_data:"settings:image"}],[{text:t.another,callback_data:"settings:add_channel"}]]));
+  return c?channelSettings(env,chat,id,c.id,lang):send(env,chat,t.done);
  }
 }
 function homeText(lang){
@@ -388,6 +418,7 @@ async function processOxideUpload(uploadId,env,origin){
  }
  let published=0;
  for(const channel of channels.results||[]){
+  if(channel.publishing_enabled===0)continue;
   await env.DB.prepare("INSERT OR IGNORE INTO oxide_channel_deliveries(upload_id,user_id,channel_id,status) VALUES(?,?,?,'pending')").bind(uploadId,channel.user_id,channel.id).run();
   const prior=await env.DB.prepare("SELECT status FROM oxide_channel_deliveries WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,channel.user_id,channel.id).first();
   if(prior?.status==="published")continue;

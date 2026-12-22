@@ -108,10 +108,20 @@ async function channelMenu(env,chat,id,lang){
  return send(env,chat,heading+"\n"+storage,inline(rows));
 }
 async function myChannelsMenu(env,chat,id,lang){
- const q=await env.DB.prepare("SELECT id,title,publishing_enabled FROM channels WHERE user_id=? ORDER BY id DESC").bind(id).all();
+ const q=await env.DB.prepare("SELECT id,chat_id,title,username,publishing_enabled FROM channels WHERE user_id=? ORDER BY id DESC").bind(id).all();
  const ar=lang==="ar",ru=lang==="ru",tr=lang==="tr";
  const rows=[];
- for(const c of q.results||[])rows.push([{text:(c.publishing_enabled===0?"⏸ ":"📢 ")+c.title,callback_data:"channel:open:"+c.id}]);
+ for(const c of q.results||[]){
+  let title="";
+  try{
+   const current=await api(env.BOT_TOKEN,"getChat",{chat_id:c.chat_id});
+   if(current?.ok&&current.result?.title)title=String(current.result.title).trim();
+   if(title&&title!==c.title)await env.DB.prepare("UPDATE channels SET title=?,username=? WHERE id=? AND user_id=?").bind(title,current.result.username||c.username||null,c.id,id).run();
+  }catch{}
+  title=title||((c.username?"@"+c.username:"") )||((c.title&&c.title!=="❌"&&c.title!=="❌ قناة")?c.title:"");
+  if(!title)title=ar?"قناة Telegram":ru?"Канал Telegram":tr?"Telegram kanalı":"Telegram channel";
+  rows.push([{text:(c.publishing_enabled===0?"⏸ ":"📢 ")+title,callback_data:"channel:open:"+c.id}]);
+ }
  rows.push([{text:ar?"➕ إضافة قناة":ru?"➕ Добавить канал":tr?"➕ Kanal ekle":"➕ Add channel",callback_data:"channel:add"}]);
  rows.push([{text:ar?"✏️ تعديل المنشور":ru?"✏️ Изменить публикацию":tr?"✏️ Gönderiyi düzenle":"✏️ Edit post",callback_data:"channel:edit_choose"}]);
  rows.push([{text:ar?"↩️ العودة":ru?"↩️ Назад":tr?"↩️ Geri":"↩️ Back",callback_data:"service:oxide"}]);

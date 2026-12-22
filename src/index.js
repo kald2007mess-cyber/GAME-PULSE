@@ -341,8 +341,21 @@ async function ensureIngestTables(env) {
 }
 function json(data,status=200){return new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8"}});}
 function validIngest(request,env){const supplied=request.headers.get("X-OXIDE-INGEST-KEY")||"";return !!env.OXIDE_INGEST_SECRET&&supplied.length===env.OXIDE_INGEST_SECRET.length&&supplied===env.OXIDE_INGEST_SECRET;}
+async function secretFingerprint(value){
+ const digest=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(String(value||"")));
+ return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,"0")).join("").slice(0,12);
+}
 async function handleIngest(request,env,url){
- if(!validIngest(request,env))return json({ok:false,error:"unauthorized"},401);
+ if(!validIngest(request,env)){
+  const supplied=request.headers.get("X-OXIDE-INGEST-KEY")||"";
+  console.warn("OXIDE_INGEST_AUTH_MISMATCH",{
+   expectedLength:String(env.OXIDE_INGEST_SECRET||"").length,
+   suppliedLength:supplied.length,
+   expectedFingerprint:await secretFingerprint(env.OXIDE_INGEST_SECRET),
+   suppliedFingerprint:await secretFingerprint(supplied)
+  });
+  return json({ok:false,error:"unauthorized"},401);
+ }
  if(!env.OXIDE_FILES||!env.OXIDE_UPLOAD_QUEUE)return json({ok:false,error:"R2 or upload queue binding is missing"},503);
  await ensureIngestTables(env);
  if(request.method==="POST"&&url.pathname==="/ingest/start"){

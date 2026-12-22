@@ -48,6 +48,8 @@ python scripts/oxide_ingest.py /path/to/exported-apks --version 1.25.12131b
 
 Optional release notes can be passed with `--notes-file`. Google Play's installed APK set does not itself provide a dependable changelog; if no notes are supplied, the channel post uses a generic update note.
 
+See [`docs/CLOUDFLARE_SETUP.md`](docs/CLOUDFLARE_SETUP.md) for the dashboard steps and secret setup.
+
 ## Required Cloudflare configuration
 
 - D1 binding: `DB` -> `game-pulse-db`

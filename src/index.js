@@ -1,3 +1,10 @@
+import {
+  yotoGetMe,
+  yotoGetBalance,
+  yotoListBots,
+  yotoCreateBot
+} from "./yoto.js";
+
 const LANGS = ["en", "ru", "ar", "tr"];
 const TXT = {
   en: {welcome:"Welcome to GAME PULSE. Choose your language:", home:"🎮 GAME PULSE\nChoose a service:", oxide:"⚡ OXIDE channel management", add:"➕ Add channel", channels:"📢 My channels", back:"⬅️ Back", lang:"🌐 Language", sub:"Join the required channel, then verify.", verify:"✅ Verify subscription", notJoined:"You have not joined the required channel yet.", added:"✅ Channel added.", askChannel:"Send the channel @username or numeric chat ID. Add this bot as an administrator with permission to post first.", noChannels:"No channels added yet.", badChannel:"❌ I cannot access that channel. Make sure the bot is an administrator with posting permission.", deleted:"Channel deleted.", askText:"Send the extra text to append to OXIDE posts, or /cancel.", saved:"✅ Saved.", askImage:"Send a photo for this channel, or /cancel.", preview:"Preview", text:"Edit extra text", image:"Change image", reset:"Reset customization", del:"Delete channel", choose:"Choose a channel:"},
@@ -13,6 +20,15 @@ async function user(env,id){let r=await env.DB.prepare("SELECT * FROM users WHER
 async function home(env,chat,id,lang){const rows=[[{text:"⚡ OXIDE",callback_data:"service:oxide"}],[{text:TXT[lang].lang,callback_data:"menu:language"}]];return send(env,chat,TXT[lang].home,inline(rows));}
 async function channelMenu(env,chat,id,lang){const rows=[[{text:TXT[lang].add,callback_data:"channel:add"}]];const q=await env.DB.prepare("SELECT id,title FROM channels WHERE user_id=? ORDER BY id DESC").bind(id).all();for(const c of q.results||[])rows.push([{text:"📢 "+c.title,callback_data:"channel:open:"+c.id}]);rows.push([{text:TXT[lang].back,callback_data:"menu:home"}]);return send(env,chat,(q.results||[]).length?TXT[lang].oxide:TXT[lang].noChannels,inline(rows));}
 async function channelSettings(env,chat,id,channelId,lang){const c=await env.DB.prepare("SELECT * FROM channels WHERE id=? AND user_id=?").bind(channelId,id).first();if(!c)return send(env,chat,"Channel not found.");return send(env,chat,"📢 "+c.title+"\nID: "+c.chat_id+"\n\n"+(c.extra_text||"No extra text") ,inline([[{text:TXT[lang].preview,callback_data:"setting:preview:"+c.id}],[{text:TXT[lang].text,callback_data:"setting:text:"+c.id},{text:TXT[lang].image,callback_data:"setting:image:"+c.id}],[{text:TXT[lang].reset,callback_data:"setting:reset:"+c.id},{text:TXT[lang].del,callback_data:"channel:delete:"+c.id}],[{text:TXT[lang].back,callback_data:"service:oxide"}]]));}
+function adminKeyboard() {
+ return inline([
+  [{text:"🗂 Yoto Files",callback_data:"admin:yoto"}],
+  [{text:"📊 إحصائيات الحساب",callback_data:"yoto:me"},{text:"💰 الرصيد",callback_data:"yoto:balance"}],
+  [{text:"🤖 بوتات التخزين",callback_data:"yoto:bots"}],
+  [{text:"➕ إنشاء بوت تخزين",callback_data:"yoto:create"}],
+  [{text:"⬅️ تحديث لوحة المدير",callback_data:"admin:home"}]
+ ]);
+}
 async function adminPanel(env, chat) {
  const users = await env.DB.prepare("SELECT COUNT(*) AS total FROM users").first();
  const channels = await env.DB.prepare("SELECT COUNT(*) AS total FROM channels").first();
@@ -22,15 +38,50 @@ async function adminPanel(env, chat) {
   "👥 المستخدمون: " + (users?.total ?? 0),
   "📢 القنوات المسجلة: " + (channels?.total ?? 0),
   "",
-  "الأوامر المتاحة حالياً:",
-  "/admin — تحديث لوحة المدير",
-  "/start — فتح البوت"
+  "إدارة Yoto متاحة للمدير فقط."
  ].join("\\n");
- return send(env, chat, body);
+ return send(env, chat, body, adminKeyboard());
+}
+function safeJson(value) {
+ const out = JSON.stringify(value, null, 2) || String(value);
+ return out.length > 3500 ? out.slice(0, 3500) + "\\n… (تم اختصار النتيجة)" : out;
+}
+async function adminYotoAction(env, chat, action) {
+ try {
+  if (action === "me") {
+   const data = await yotoGetMe(env);
+   return send(env, chat, "🗂 Yoto account\\n\\n" + safeJson(data), adminKeyboard());
+  }
+  if (action === "balance") {
+   const data = await yotoGetBalance(env);
+   return send(env, chat, "💰 Yoto balance\\n\\n" + safeJson(data), adminKeyboard());
+  }
+  if (action === "bots") {
+   const data = await yotoListBots(env);
+   return send(env, chat, "🤖 Yoto storage bots\\n\\n" + safeJson(data), adminKeyboard());
+  }
+  if (action === "create") {
+   const data = await yotoCreateBot(env);
+   const url = data.url;
+   const message = "➕ طلب إنشاء بوت تخزين تم إنشاؤه في Yoto.\\n\\n" +
+    (url ? "افتح الرابط التالي من حساب Telegram المالك واختر اسماً للبوت:\\n" + url :
+     safeJson(data));
+   return send(env, chat, message, adminKeyboard());
+  }
+ } catch (error) {
+  const status = error.status ? " (HTTP " + error.status + ")" : "";
+  return send(env, chat, "❌ Yoto: " + error.message + status, adminKeyboard());
+ }
 }
 async function processUpdate(update,env){
  const msg=update.message, cb=update.callback_query;
  if(cb){const data=cb.data||"",id=cb.from.id,chat=cb.message.chat.id;const u=await user(env,id),lang=u.language||"en";await api(env.BOT_TOKEN,"answerCallbackQuery",{callback_query_id:cb.id});
+ if(data==="admin:home"||data==="admin:yoto"||data.startsWith("yoto:")){
+  if(!env.ADMIN_ID || String(id)!==String(env.ADMIN_ID))return send(env,chat,"⛔ غير مصرح لك.");
+  if(data==="admin:home")return adminPanel(env,chat);
+  if(data==="admin:yoto")return send(env,chat,"🗂 Yoto Files — لوحة الإدارة",adminKeyboard());
+  return adminYotoAction(env,chat,data.split(":")[1]);
+ }
  if(data.startsWith("lang:")){const l=data.split(":")[1];if(LANGS.includes(l)){await env.DB.prepare("UPDATE users SET language=? WHERE user_id=?").bind(l,id).run();await home(env,chat,id,l);}return;}
  if(data==="menu:language")return send(env,chat,TXT[lang].welcome,langButtons());
  if(data==="sub:verify"){if(!env.REQUIRED_CHANNEL)return home(env,chat,id,lang);const m=await api(env.BOT_TOKEN,"getChatMember",{chat_id:env.REQUIRED_CHANNEL,user_id:id});if(!m.ok||!["member","administrator","creator"].includes(m.result.status))return send(env,chat,TXT[lang].notJoined,inline([[{text:TXT[lang].verify,callback_data:"sub:verify"}]]));return home(env,chat,id,lang);}
@@ -47,6 +98,10 @@ async function processUpdate(update,env){
  if(text==="/admin"){
   if(!env.ADMIN_ID || String(id)!==String(env.ADMIN_ID))return send(env,chat,"⛔ غير مصرح لك باستخدام لوحة المدير.");
   return adminPanel(env,chat);
+ }
+ if(text==="/yoto"){
+  if(!env.ADMIN_ID || String(id)!==String(env.ADMIN_ID))return send(env,chat,"⛔ غير مصرح لك.");
+  return send(env,chat,"🗂 Yoto Files — لوحة الإدارة",adminKeyboard());
  }
  if(text.startsWith("/start")){if(!u.language)return send(env,chat,TXT.en.welcome,langButtons());if(env.REQUIRED_CHANNEL){const m=await api(env.BOT_TOKEN,"getChatMember",{chat_id:env.REQUIRED_CHANNEL,user_id:id});if(!m.ok||!["member","administrator","creator"].includes(m.result.status))return send(env,chat,TXT[lang].sub,inline([[{text:TXT[lang].verify,callback_data:"sub:verify"}]]));}return home(env,chat,id,lang);}
  if(text==="/cancel"){await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();return send(env,chat,"Cancelled.");}

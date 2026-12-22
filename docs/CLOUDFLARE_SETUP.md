@@ -1,56 +1,46 @@
-# Cloudflare setup for the OXIDE delivery pipeline
+# Cloudflare setup for the central OXIDE distribution pipeline
 
 Do this once before enabling the phone-side uploader.
 
-## 1. Create the R2 bucket
+## 1. R2 bucket
 
-In the Cloudflare dashboard:
-1. Open **R2 Object Storage**.
-2. Create a bucket named exactly `game-pulse-oxide-file` (singular, matching the existing bucket).
+In Cloudflare **R2 Object Storage**, use the existing bucket named exactly `game-pulse-oxide-file` (singular). Keep **Public Access disabled**. The Worker binding is `OXIDE_FILES`.
 
-The Worker binding name in `wrangler.toml` is `OXIDE_FILES`.
+## 2. Queue
 
-## 2. Create the Queue
+Use the existing queue named exactly `game-pulse-oxide-upload`. The Worker's producer and consumer are declared in `wrangler.toml).
 
-1. Open **Workers & Pages → Queues**.
-2. Create a queue named exactly `game-pulse-oxide-upload`.
+## 3. Worker secrets
 
-The same queue is configured as the Worker's producer and consumer through `wrangler.toml`.
+Open **Workers & Pages → game-pulse → Settings → Variables and Secrets**.
 
-## 3. Configure Worker secrets
+Required:
+- `OXIDE_INGEST_SECRET`: strong random secret authorizing the phone's private upload requests.
+- Keep existing `BOT_TOKEN` and `WEBHOOK_SECRET`.
 
-Open **Workers & Pages → game-pulse → Settings → Variables and Secrets** and add these as encrypted secrets:
-
-- `YOTO_ENCRYPTION_KEY`: a new strong random secret used only to encrypt each user's Yoto API key in D1.
-- `OXIDE_INGEST_SECRET`: a new strong random secret that authorizes the phone's private upload requests.
-
-Generate two separate values locally in Termux:
-
+Generate a value locally in Termux:
 ```sh
 openssl rand -hex 32
-openssl rand -hex 32
 ```
+Do not send it in Telegram or this chat. Save the same value in the phone's local `oxide-auto-publisher/.env` as `OXIDE_INGEST_SECRET`. Set `GAME_PULSE_URL=https://game-pulse.kald2007mess.workers.dev`.
 
-Do not send either value in Telegram or this chat. Save the second value in the phone's local `oxide-auto-publisher/.env` as `OXIDE_INGEST_SECRET`; it must exactly match the Worker's secret. Save the Worker URL as `GAME_PULSE_URL`.
+The old `YOTO_ENCRYPTION_KEY` secret can remain, but it is no longer required by the central distribution path.
 
-Keep the existing `BOT_TOKEN`, `WEBHOOK_SECRET`, `ADMIN_ID`, and D1 binding unchanged.
+## 4. Bindings
 
-## 4. Deploy
+Confirm the Worker has:
+- D1: `DB` -> `game-pulse-db`
+- R2: `OXIDE_FILES` -> `game-pulse-oxide-file`
+- Queue producer and consumer: `OXIDE_UPLOAD_QUEUE` -> `game-pulse-oxide-upload`
 
-Deploy the `main` branch after the R2 bucket and Queue exist. The repository's `wrangler.toml` declares the bindings. Confirm that the deployed Worker has:
+Deploy the latest `main` branch after code changes.
 
-- D1: `DB`
-- R2: `OXIDE_FILES`
-- Queue producer and consumer: `OXIDE_UPLOAD_QUEUE`
+## 5. Telegram setup
 
-The Worker creates its additional D1 tables with safe `CREATE TABLE IF NOT EXISTS` statements.
+Each user only needs to:
+1. Open GAME PULSE and choose a language.
+2. Add the Telegram channel(s) where the bot is an administrator with permission to post.
 
-## 5. User setup after deployment
+No Yoto API key or Yoto storage bot is required. Every registered channel receives the same central R2 download URL. Anyone with that URL can download the file, while the R2 bucket itself stays private.
 
-Each user must:
-1. Open the Telegram bot in a private chat.
-2. Connect their own Yoto User API key.
-3. Select a Yoto storage bot and press **Start** in that storage bot once.
-4. Add the channel(s) where GAME PULSE is allowed to publish.
-
-The phone automation should only be enabled after a small test archive has been received and published successfully.
+Before enabling MacroDroid automation, test with a small ZIP and confirm the channel post and download both work.

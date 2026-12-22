@@ -69,7 +69,7 @@ async function send(env, chat_id, text, reply_markup, extra={}) { return api(env
 function inline(rows){return {inline_keyboard:rows};}
 function langButtons(){return inline([[{text:"English",callback_data:"lang:en"},{text:"Русский",callback_data:"lang:ru"}],[{text:"العربية",callback_data:"lang:ar"},{text:"Türkçe",callback_data:"lang:tr"}]]);}
 async function user(env,id){let r=await env.DB.prepare("SELECT * FROM users WHERE user_id=?").bind(id).first();if(!r){await env.DB.prepare("INSERT INTO users(user_id,language) VALUES(?,?)").bind(id,"").run();r={user_id:id,language:""};}return r;}
-async function home(env,chat,id,lang){const rows=[[{text:"⚡ OXIDE",callback_data:"service:oxide"}],[{text:"🔗 Yoto Files account",callback_data:"yoto:user_home"}],[{text:TXT[lang].lang,callback_data:"menu:language"}]];return send(env,chat,TXT[lang].home,inline(rows));}
+async function home(env,chat,id,lang){const rows=[[{text:"⚡ OXIDE",callback_data:"service:oxide"}],[{text:TXT[lang].lang,callback_data:"menu:language"}]];return send(env,chat,TXT[lang].home,inline(rows));}
 async function channelMenu(env,chat,id,lang){const rows=[[{text:TXT[lang].add,callback_data:"channel:add"}]];const q=await env.DB.prepare("SELECT id,title FROM channels WHERE user_id=? ORDER BY id DESC").bind(id).all();for(const c of q.results||[])rows.push([{text:"📢 "+c.title,callback_data:"channel:open:"+c.id}]);rows.push([{text:TXT[lang].back,callback_data:"menu:home"}]);return send(env,chat,(q.results||[]).length?TXT[lang].oxide:TXT[lang].noChannels,inline(rows));}
 async function channelSettings(env,chat,id,channelId,lang){const c=await env.DB.prepare("SELECT * FROM channels WHERE id=? AND user_id=?").bind(channelId,id).first();if(!c)return send(env,chat,"Channel not found.");return send(env,chat,"📢 "+c.title+"\nID: "+c.chat_id+"\n\n"+(c.extra_text||"No extra text") ,inline([[{text:TXT[lang].preview,callback_data:"setting:preview:"+c.id}],[{text:TXT[lang].text,callback_data:"setting:text:"+c.id},{text:TXT[lang].image,callback_data:"setting:image:"+c.id}],[{text:TXT[lang].reset,callback_data:"setting:reset:"+c.id},{text:TXT[lang].del,callback_data:"channel:delete:"+c.id}],[{text:TXT[lang].back,callback_data:"service:oxide"}]]));}
 function adminKeyboard() {
@@ -170,9 +170,8 @@ async function processUpdate(update,env){
 
 const INGEST_PART_BYTES = 8 * 1024 * 1024;
 async function ensureIngestTables(env) {
-  await ensureYotoTables(env);
-  await env.DB.prepare("CREATE TABLE IF NOT EXISTS oxide_uploads (upload_id TEXT PRIMARY KEY, filename TEXT NOT NULL, file_size INTEGER NOT NULL, version TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', part_size INTEGER NOT NULL, parts INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'receiving', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
-  await env.DB.prepare("CREATE TABLE IF NOT EXISTS oxide_deliveries (upload_id TEXT NOT NULL, user_id INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', material_url TEXT, error TEXT, PRIMARY KEY(upload_id,user_id))").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS oxide_uploads (upload_id TEXT PRIMARY KEY, filename TEXT NOT NULL, file_size INTEGER NOT NULL, version TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', part_size INTEGER NOT NULL, parts INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'receiving', download_token TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  try { await env.DB.prepare("ALTER TABLE oxide_uploads ADD COLUMN download_token TEXT").run(); } catch {}
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS oxide_channel_deliveries (upload_id TEXT NOT NULL, user_id INTEGER NOT NULL, channel_id INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', PRIMARY KEY(upload_id,user_id,channel_id))").run();
 }
 function json(data,status=200){return new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8"}});}
@@ -191,7 +190,8 @@ async function handleIngest(request,env,url){
   const parts=Math.ceil(size/INGEST_PART_BYTES);
   if(parts>4000)return json({ok:false,error:"too_many_parts"},413);
   const uploadId=crypto.randomUUID();
-  await env.DB.prepare("INSERT INTO oxide_uploads(upload_id,filename,file_size,version,notes,part_size,parts) VALUES(?,?,?,?,?,?,?)").bind(uploadId,filename,size,version,notes,INGEST_PART_BYTES,parts).run();
+  const downloadToken=Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,"0")).join("");
+  await env.DB.prepare("INSERT INTO oxide_uploads(upload_id,filename,file_size,version,notes,part_size,parts,download_token) VALUES(?,?,?,?,?,?,?,?)").bind(uploadId,filename,size,version,notes,INGEST_PART_BYTES,parts,downloadToken).run();
   return json({ok:true,upload_id:uploadId,part_size:INGEST_PART_BYTES,parts});
  }
  const partMatch=url.pathname.match(/^\/ingest\/([0-9a-f-]{36})\/(\d+)$/);
@@ -213,11 +213,46 @@ async function handleIngest(request,env,url){
   if(!job)return json({ok:false,error:"upload_not_found"},404);
   if(job.status==="complete"||job.status==="queued")return json({ok:true,status:job.status});
   for(let i=0;i<job.parts;i++){if(!await env.OXIDE_FILES.head("oxide/"+uploadId+"/"+i))return json({ok:false,error:"missing_part",part:i},409);}
-  await env.OXIDE_UPLOAD_QUEUE.send({uploadId});
+  await env.OXIDE_UPLOAD_QUEUE.send({uploadId,origin:url.origin});
   await env.DB.prepare("UPDATE oxide_uploads SET status='queued' WHERE upload_id=?").bind(uploadId).run();
   return json({ok:true,status:"queued"});
  }
  return json({ok:false,error:"not_found"},404);
+}
+async function handleDownload(request,env,url){
+ if(!env.OXIDE_FILES)return new Response("Storage unavailable",{status:503});
+ await ensureIngestTables(env);
+ const token=url.pathname.slice("/download/".length);
+ if(!/^[a-f0-9]{64}$/.test(token))return new Response("Not found",{status:404});
+ const job=await env.DB.prepare("SELECT * FROM oxide_uploads WHERE download_token=? AND status IN ('queued','complete')").bind(token).first();
+ if(!job)return new Response("Not found",{status:404});
+ let part=0,reader=null,closed=false;
+ const body=new ReadableStream({
+  async pull(controller){
+   try{
+    while(true){
+     if(reader){
+      const next=await reader.read();
+      if(!next.done){controller.enqueue(next.value);return;}
+      reader=null;
+     }
+     if(part>=job.parts){if(!closed){closed=true;controller.close();}return;}
+     const object=await env.OXIDE_FILES.get("oxide/"+job.upload_id+"/"+part++);
+     if(!object)throw new Error("A stored package part is missing");
+     reader=object.body.getReader();
+    }
+   }catch(error){controller.error(error);}
+  },
+  async cancel(){if(reader)await reader.cancel();}
+ });
+ const filename=String(job.filename||("OXIDE-"+job.version+".zip")).replace(/[\r\n"]/g,"_");
+ return new Response(body,{headers:{
+  "Content-Type":"application/zip",
+  "Content-Length":String(job.file_size),
+  "Content-Disposition":'attachment; filename="'+filename+'"',
+  "Cache-Control":"public, max-age=3600",
+  "X-Content-Type-Options":"nosniff"
+ }});
 }
 function buildOxidePost(version,notes,link,extra){
  const header=[
@@ -240,75 +275,39 @@ function buildOxidePost(version,notes,link,extra){
  const available=Math.max(0,4096-header.length-footer.length-suffix.length-2);
  return header+"\n"+String(notes||"New update available.").slice(0,available)+"\n"+footer+suffix;
 }
-async function processOxideUpload(uploadId,env,targetUserId){
+async function processOxideUpload(uploadId,env,origin){
  await ensureIngestTables(env);
  const job=await env.DB.prepare("SELECT * FROM oxide_uploads WHERE upload_id=?").bind(uploadId).first();
  if(!job)throw new Error("Upload job not found");
- const source={
-  async readPart(_partNumber,offset,length){
-   const output=new Uint8Array(length);let copied=0;
-   while(copied<length){
-    const absolute=offset+copied,stagePart=Math.floor(absolute/job.part_size),local=absolute%job.part_size;
-    const take=Math.min(length-copied,job.part_size-local);
-    const object=await env.OXIDE_FILES.get("oxide/"+uploadId+"/"+stagePart,{range:{offset:local,length:take}});
-    if(!object)throw new Error("Staged file part is missing: "+stagePart);
-    const bytes=new Uint8Array(await object.arrayBuffer());
-    if(bytes.byteLength!==take)throw new Error("Staged range returned an unexpected byte count");
-    output.set(bytes,copied);copied+=take;
-   }
-   return output;
-  }
- };
- const accounts=targetUserId
-  ? await env.DB.prepare("SELECT user_id,encrypted_key,bot_id FROM yoto_accounts WHERE bot_id IS NOT NULL AND user_id=?").bind(targetUserId).all()
-  : await env.DB.prepare("SELECT user_id,encrypted_key,bot_id FROM yoto_accounts WHERE bot_id IS NOT NULL AND EXISTS (SELECT 1 FROM channels WHERE channels.user_id=yoto_accounts.user_id)").all();
- if(targetUserId&&!(accounts.results||[]).length){
-  await env.DB.prepare("UPDATE oxide_deliveries SET status='failed',error='Yoto storage bot is not selected' WHERE upload_id=? AND user_id=?").bind(uploadId,targetUserId).run();
- }
- for(const account of accounts.results||[]){
-  await env.DB.prepare("INSERT OR IGNORE INTO oxide_deliveries(upload_id,user_id,status) VALUES(?,?,'pending')").bind(uploadId,account.user_id).run();
-  let delivery=await env.DB.prepare("SELECT * FROM oxide_deliveries WHERE upload_id=? AND user_id=?").bind(uploadId,account.user_id).first();
-  if(delivery.status==="published")continue;
+ if(!job.download_token)throw new Error("Central download token is missing");
+ const link=origin+"/download/"+job.download_token;
+ const channels=await env.DB.prepare("SELECT * FROM channels ORDER BY id").all();
+ let published=0,failed=0;
+ for(const channel of channels.results||[]){
+  await env.DB.prepare("INSERT OR IGNORE INTO oxide_channel_deliveries(upload_id,user_id,channel_id,status) VALUES(?,?,?,'pending')").bind(uploadId,channel.user_id,channel.id).run();
+  const prior=await env.DB.prepare("SELECT status FROM oxide_channel_deliveries WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,channel.user_id,channel.id).first();
+  if(prior?.status==="published")continue;
   try{
-   let materialUrl=delivery.material_url;
-   if(!materialUrl){
-    const key=await decryptYotoKey(env,account.encrypted_key);
-    const material=await yotoUploadAndPublish(env,{botId:account.bot_id,filename:job.filename,size:job.file_size,source,type:"document",name:("OXIDE "+job.version).slice(0,64),caption:job.notes.slice(0,1024),apiKey:key});
-    if(!material?.url)throw new Error("Yoto did not return a download URL");
-    materialUrl=material.url;
-    await env.DB.prepare("UPDATE oxide_deliveries SET status='uploaded',material_url=?,error=NULL WHERE upload_id=? AND user_id=?").bind(materialUrl,uploadId,account.user_id).run();
-   }
-   const channels=await env.DB.prepare("SELECT * FROM channels WHERE user_id=?").bind(account.user_id).all();
-   if(!(channels.results||[]).length)throw new Error("No Telegram channels are registered for this user");
-   for(const channel of channels.results||[]){
-    await env.DB.prepare("INSERT OR IGNORE INTO oxide_channel_deliveries(upload_id,user_id,channel_id,status) VALUES(?,?,?,'pending')").bind(uploadId,account.user_id,channel.id).run();
-    const sent=await env.DB.prepare("SELECT status FROM oxide_channel_deliveries WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,account.user_id,channel.id).first();
-    if(sent?.status==="published")continue;
-    const post=buildOxidePost(job.version,job.notes,materialUrl,channel.extra_text);
-    const result=await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.chat_id,text:post,disable_web_page_preview:false});
-    if(!result?.ok)throw new Error("Telegram channel publish failed: "+(result?.description||"unknown error"));
-    await env.DB.prepare("UPDATE oxide_channel_deliveries SET status='published' WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,account.user_id,channel.id).run();
-   }
-   await env.DB.prepare("UPDATE oxide_deliveries SET status='published',error=NULL WHERE upload_id=? AND user_id=?").bind(uploadId,account.user_id).run();
-   await api(env.BOT_TOKEN,"sendMessage",{chat_id:account.user_id,text:"✅ OXIDE "+job.version+" was published to your registered channels."});
+   const post=buildOxidePost(job.version,job.notes,link,channel.extra_text);
+   const result=await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.chat_id,text:post,disable_web_page_preview:false});
+   if(!result?.ok)throw new Error(result?.description||"Telegram channel publish failed");
+   await env.DB.prepare("UPDATE oxide_channel_deliveries SET status='published' WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,channel.user_id,channel.id).run();
+   published++;
+   await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.user_id,text:"✅ OXIDE "+job.version+" download link was published to "+(channel.title||"your channel")+"."}).catch(()=>null);
   }catch(error){
-   await env.DB.prepare("UPDATE oxide_deliveries SET status='failed',error=? WHERE upload_id=? AND user_id=?").bind(String(error.message||error).slice(0,500),uploadId,account.user_id).run();
-   await api(env.BOT_TOKEN,"sendMessage",{chat_id:account.user_id,text:"❌ OXIDE "+job.version+" could not be delivered: "+String(error.message||error).slice(0,700)}).catch(()=>null);
+   failed++;
+   console.error("OXIDE channel publish failed",channel.id,error);
+   await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.user_id,text:"❌ OXIDE "+job.version+" could not be published to "+(channel.title||"your channel")+": "+String(error.message||error).slice(0,500)}).catch(()=>null);
+   throw error;
   }
  }
- const unfinished=await env.DB.prepare("SELECT COUNT(*) AS total FROM oxide_deliveries WHERE upload_id=? AND status NOT IN ('published','failed')").bind(uploadId).first();
- if(!unfinished?.total){
-  await env.DB.prepare("UPDATE oxide_uploads SET status='complete' WHERE upload_id=?").bind(uploadId).run();
-  const failed=await env.DB.prepare("SELECT COUNT(*) AS total FROM oxide_deliveries WHERE upload_id=? AND status='failed'").bind(uploadId).first();
-  if(!failed?.total){
-   const keys=Array.from({length:job.parts},(_,part)=>"oxide/"+uploadId+"/"+part);
-   await env.OXIDE_FILES.delete(keys);
-  }
- }
+ await env.DB.prepare("UPDATE oxide_uploads SET status=? WHERE upload_id=?").bind(failed?"queued":"complete",uploadId).run();
+ console.log("OXIDE central distribution finished",uploadId,{published,failed,link});
 }
 
 export default {async fetch(request,env){
  const url=new URL(request.url);
+ if(request.method==="GET"&&url.pathname.startsWith("/download/"))return handleDownload(request,env,url);
  if(url.pathname.startsWith("/ingest/"))return handleIngest(request,env,url);
  if(request.method==="GET"&&url.pathname==="/setup"){
   if(!env.WEBHOOK_SECRET||url.searchParams.get("key")!==env.WEBHOOK_SECRET)return new Response("Unauthorized",{status:401});
@@ -324,23 +323,9 @@ export default {async fetch(request,env){
 async queue(batch,env){
  for(const message of batch.messages){
   try{
-   const {uploadId,userId}=message.body||{};
+   const {uploadId}=message.body||{};
    if(!uploadId)throw new Error("Queue message has no uploadId");
-   if(userId){
-    await processOxideUpload(uploadId,env,userId);
-   }else{
-    await ensureIngestTables(env);
-    const accounts=await env.DB.prepare("SELECT user_id FROM yoto_accounts WHERE bot_id IS NOT NULL AND EXISTS (SELECT 1 FROM channels WHERE channels.user_id=yoto_accounts.user_id)").all();
-    const targets=(accounts.results||[]).map(row=>({body:{uploadId,userId:row.user_id}}));
-    for(const row of accounts.results||[])await env.DB.prepare("INSERT OR IGNORE INTO oxide_deliveries(upload_id,user_id,status) VALUES(?,?,'pending')").bind(uploadId,row.user_id).run();
-    for(let i=0;i<targets.length;i+=100)await env.OXIDE_UPLOAD_QUEUE.sendBatch(targets.slice(i,i+100));
-    const unconfigured=await env.DB.prepare("SELECT user_id FROM users WHERE EXISTS (SELECT 1 FROM channels WHERE channels.user_id=users.user_id) AND NOT EXISTS (SELECT 1 FROM yoto_accounts WHERE yoto_accounts.user_id=users.user_id AND yoto_accounts.bot_id IS NOT NULL)").all();
-   for(const row of unconfigured.results||[]){
-    await env.DB.prepare("INSERT OR IGNORE INTO oxide_deliveries(upload_id,user_id,status,error) VALUES(?,?,'failed','Yoto account or storage bot is not connected')").bind(uploadId,row.user_id).run();
-    await api(env.BOT_TOKEN,"sendMessage",{chat_id:row.user_id,text:"⚠️ A new OXIDE update is available, but your Yoto account or storage bot is not connected. Open GAME PULSE → Yoto Files account to connect it; you can retry this update later."});
-   }
-   if(!targets.length)await env.DB.prepare("UPDATE oxide_uploads SET status='complete' WHERE upload_id=?").bind(uploadId).run();
-   }
-  }catch(error){console.error("oxide upload job failed",error);message.retry();}
+   await processOxideUpload(uploadId,env,message.body?.origin||"https://game-pulse.kald2007mess.workers.dev");
+  }catch(error){console.error("central OXIDE distribution failed",error);message.retry();}
  }
 }};

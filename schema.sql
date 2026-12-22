@@ -15,3 +15,10 @@ CREATE TABLE IF NOT EXISTS channels (
   UNIQUE(user_id, chat_id)
 );
 CREATE INDEX IF NOT EXISTS idx_channels_user_id ON channels(user_id);
+
+CREATE TABLE IF NOT EXISTS yoto_accounts (
+  user_id INTEGER PRIMARY KEY,
+  encrypted_key TEXT NOT NULL,
+  bot_id TEXT,
+  connected_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

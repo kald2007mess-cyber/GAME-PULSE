@@ -1,11 +1,58 @@
 import {
   yotoGetMe,
-  yotoGetBalance,
-  yotoListBots,
-  yotoCreateBot
+  yotoListBots
 } from "./yoto.js";
 
 const LANGS = ["en", "ru", "ar", "tr"];
+
+async function ensureYotoTables(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS yoto_accounts (user_id INTEGER PRIMARY KEY, encrypted_key TEXT NOT NULL, bot_id TEXT, connected_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+}
+async function encryptionKey(env) {
+  if (!env.YOTO_ENCRYPTION_KEY) throw new Error("YOTO_ENCRYPTION_KEY is not configured");
+  const raw = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(env.YOTO_ENCRYPTION_KEY));
+  return crypto.subtle.importKey("raw", raw, {name:"AES-GCM"}, false, ["encrypt","decrypt"]);
+}
+function b64(bytes) { let s=""; for (const b of new Uint8Array(bytes)) s+=String.fromCharCode(b); return btoa(s); }
+function unb64(value) { return Uint8Array.from(atob(value), c=>c.charCodeAt(0)); }
+async function encryptYotoKey(env, value) {
+  const key=await encryptionKey(env), iv=crypto.getRandomValues(new Uint8Array(12));
+  const encrypted=await crypto.subtle.encrypt({name:"AES-GCM",iv},key,new TextEncoder().encode(value));
+  return b64(iv)+"."+b64(encrypted);
+}
+async function decryptYotoKey(env, value) {
+  const [iv,data]=String(value||"").split(".");
+  if(!iv||!data) throw new Error("Stored Yoto connection is invalid");
+  const key=await encryptionKey(env);
+  const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:unb64(iv)},key,unb64(data));
+  return new TextDecoder().decode(plain);
+}
+async function yotoAccount(env,id) {
+  await ensureYotoTables(env);
+  return env.DB.prepare("SELECT * FROM yoto_accounts WHERE user_id=?").bind(id).first();
+}
+async function yotoUserMenu(env,chat,id) {
+  const row=await yotoAccount(env,id);
+  const label=row?.bot_id ? "🗃 Storage selected: "+row.bot_id : "🗃 Select storage bot";
+  return send(env,chat,"🔗 Connect your own Yoto Files account. Your API key is encrypted before it is saved.",inline([
+    [{text:row?"✅ Yoto connected":"🔑 Connect Yoto account",callback_data:"yoto:user_connect"}],
+    [{text:label,callback_data:"yoto:user_bots"}],
+    [{text:"⬅️ Back",callback_data:"menu:home"}]
+  ]));
+}
+async function yotoUserBots(env,chat,id) {
+  const row=await yotoAccount(env,id);
+  if(!row) return send(env,chat,"Connect your Yoto Files account first.",inline([[{text:"🔑 Connect Yoto",callback_data:"yoto:user_connect"}]]));
+  try {
+    const key=await decryptYotoKey(env,row.encrypted_key);
+    const result=await yotoListBots(env,key);
+    const bots=Array.isArray(result.bots)?result.bots:[];
+    const rows=bots.map(bot=>[{text:(row.bot_id===String(bot.bot_id)?"✅ ":"")+("@"+(bot.username||"storage"))+" · "+bot.bot_id,callback_data:"yoto:user_select:"+bot.bot_id}]);
+    if(!rows.length) return send(env,chat,"No Yoto storage bots found. Create one in your Yoto account first, then return here.",inline([[{text:"🔄 Refresh",callback_data:"yoto:user_bots"}],[{text:"⬅️ Back",callback_data:"yoto:user_home"}]]));
+    rows.push([{text:"⬅️ Back",callback_data:"yoto:user_home"}]);
+    return send(env,chat,"Choose the storage bot that will receive your OXIDE update:",inline(rows));
+  } catch(e) { return send(env,chat,"❌ Could not read Yoto storage bots: "+e.message,inline([[{text:"⬅️ Back",callback_data:"yoto:user_home"}]])); }
+}
 const TXT = {
   en: {welcome:"Welcome to GAME PULSE. Choose your language:", home:"🎮 GAME PULSE\nChoose a service:", oxide:"⚡ OXIDE channel management", add:"➕ Add channel", channels:"📢 My channels", back:"⬅️ Back", lang:"🌐 Language", sub:"Join the required channel, then verify.", verify:"✅ Verify subscription", notJoined:"You have not joined the required channel yet.", added:"✅ Channel added.", askChannel:"Send the channel @username or numeric chat ID. Add this bot as an administrator with permission to post first.", noChannels:"No channels added yet.", badChannel:"❌ I cannot access that channel. Make sure the bot is an administrator with posting permission.", deleted:"Channel deleted.", askText:"Send the extra text to append to OXIDE posts, or /cancel.", saved:"✅ Saved.", askImage:"Send a photo for this channel, or /cancel.", preview:"Preview", text:"Edit extra text", image:"Change image", reset:"Reset customization", del:"Delete channel", choose:"Choose a channel:"},
   ru: {welcome:"Добро пожаловать в GAME PULSE. Выберите язык:", home:"🎮 GAME PULSE\nВыберите сервис:", oxide:"⚡ Управление каналами OXIDE", add:"➕ Добавить канал", channels:"📢 Мои каналы", back:"⬅️ Назад", lang:"🌐 Язык", sub:"Подпишитесь на обязательный канал, затем подтвердите.", verify:"✅ Проверить подписку", notJoined:"Вы ещё не подписались на обязательный канал.", added:"✅ Канал добавлен.", askChannel:"Отправьте @username или числовой chat ID канала. Сначала добавьте бота администратором с правом публикации.", noChannels:"Каналы ещё не добавлены.", badChannel:"❌ Нет доступа к каналу. Проверьте права администратора и публикации.", deleted:"Канал удалён.", askText:"Отправьте дополнительный текст для публикаций OXIDE или /cancel.", saved:"✅ Сохранено.", askImage:"Отправьте фото для канала или /cancel.", preview:"Предпросмотр", text:"Изменить текст", image:"Изменить фото", reset:"Сбросить настройки", del:"Удалить канал", choose:"Выберите канал:"},
@@ -17,15 +64,13 @@ async function send(env, chat_id, text, reply_markup, extra={}) { return api(env
 function inline(rows){return {inline_keyboard:rows};}
 function langButtons(){return inline([[{text:"English",callback_data:"lang:en"},{text:"Русский",callback_data:"lang:ru"}],[{text:"العربية",callback_data:"lang:ar"},{text:"Türkçe",callback_data:"lang:tr"}]]);}
 async function user(env,id){let r=await env.DB.prepare("SELECT * FROM users WHERE user_id=?").bind(id).first();if(!r){await env.DB.prepare("INSERT INTO users(user_id,language) VALUES(?,?)").bind(id,"").run();r={user_id:id,language:""};}return r;}
-async function home(env,chat,id,lang){const rows=[[{text:"⚡ OXIDE",callback_data:"service:oxide"}],[{text:TXT[lang].lang,callback_data:"menu:language"}]];return send(env,chat,TXT[lang].home,inline(rows));}
+async function home(env,chat,id,lang){const rows=[[{text:"⚡ OXIDE",callback_data:"service:oxide"}],[{text:"🔗 Yoto Files account",callback_data:"yoto:user_home"}],[{text:TXT[lang].lang,callback_data:"menu:language"}]];return send(env,chat,TXT[lang].home,inline(rows));}
 async function channelMenu(env,chat,id,lang){const rows=[[{text:TXT[lang].add,callback_data:"channel:add"}]];const q=await env.DB.prepare("SELECT id,title FROM channels WHERE user_id=? ORDER BY id DESC").bind(id).all();for(const c of q.results||[])rows.push([{text:"📢 "+c.title,callback_data:"channel:open:"+c.id}]);rows.push([{text:TXT[lang].back,callback_data:"menu:home"}]);return send(env,chat,(q.results||[]).length?TXT[lang].oxide:TXT[lang].noChannels,inline(rows));}
 async function channelSettings(env,chat,id,channelId,lang){const c=await env.DB.prepare("SELECT * FROM channels WHERE id=? AND user_id=?").bind(channelId,id).first();if(!c)return send(env,chat,"Channel not found.");return send(env,chat,"📢 "+c.title+"\nID: "+c.chat_id+"\n\n"+(c.extra_text||"No extra text") ,inline([[{text:TXT[lang].preview,callback_data:"setting:preview:"+c.id}],[{text:TXT[lang].text,callback_data:"setting:text:"+c.id},{text:TXT[lang].image,callback_data:"setting:image:"+c.id}],[{text:TXT[lang].reset,callback_data:"setting:reset:"+c.id},{text:TXT[lang].del,callback_data:"channel:delete:"+c.id}],[{text:TXT[lang].back,callback_data:"service:oxide"}]]));}
 function adminKeyboard() {
  return inline([
   [{text:"🗂 Yoto Files",callback_data:"admin:yoto"}],
-  [{text:"📊 إحصائيات الحساب",callback_data:"yoto:me"},{text:"💰 الرصيد",callback_data:"yoto:balance"}],
-  [{text:"🤖 بوتات التخزين",callback_data:"yoto:bots"}],
-  [{text:"➕ إنشاء بوت تخزين",callback_data:"yoto:create"}],
+  [{text:"👤 إعداد Yoto للمستخدمين",callback_data:"admin:yoto"}],
   [{text:"⬅️ تحديث لوحة المدير",callback_data:"admin:home"}]
  ]);
 }
@@ -46,32 +91,8 @@ function safeJson(value) {
  const out = JSON.stringify(value, null, 2) || String(value);
  return out.length > 3500 ? out.slice(0, 3500) + "\\n… (تم اختصار النتيجة)" : out;
 }
-async function adminYotoAction(env, chat, action) {
- try {
-  if (action === "me") {
-   const data = await yotoGetMe(env);
-   return send(env, chat, "🗂 Yoto account\\n\\n" + safeJson(data), adminKeyboard());
-  }
-  if (action === "balance") {
-   const data = await yotoGetBalance(env);
-   return send(env, chat, "💰 Yoto balance\\n\\n" + safeJson(data), adminKeyboard());
-  }
-  if (action === "bots") {
-   const data = await yotoListBots(env);
-   return send(env, chat, "🤖 Yoto storage bots\\n\\n" + safeJson(data), adminKeyboard());
-  }
-  if (action === "create") {
-   const data = await yotoCreateBot(env);
-   const url = data.url;
-   const message = "➕ طلب إنشاء بوت تخزين تم إنشاؤه في Yoto.\\n\\n" +
-    (url ? "افتح الرابط التالي من حساب Telegram المالك واختر اسماً للبوت:\\n" + url :
-     safeJson(data));
-   return send(env, chat, message, adminKeyboard());
-  }
- } catch (error) {
-  const status = error.status ? " (HTTP " + error.status + ")" : "";
-  return send(env, chat, "❌ Yoto: " + error.message + status, adminKeyboard());
- }
+async function adminYotoAction(env, chat) {
+ return send(env, chat, "Yoto connection is configured by each user from the bot's home menu. No shared Yoto balance or account controls are used.", adminKeyboard());
 }
 async function processUpdate(update,env){
  const msg=update.message, cb=update.callback_query;
@@ -81,6 +102,22 @@ async function processUpdate(update,env){
   if(data==="admin:home")return adminPanel(env,chat);
   if(data==="admin:yoto")return send(env,chat,"🗂 Yoto Files — لوحة الإدارة",adminKeyboard());
   return adminYotoAction(env,chat,data.split(":")[1]);
+ }
+ if(data==="yoto:user_home")return yotoUserMenu(env,chat,id);
+ if(data==="yoto:user_connect"){await env.DB.prepare("UPDATE users SET state='yoto_key',state_data=NULL WHERE user_id=?").bind(id).run();return send(env,chat,"Send your Yoto User API key (starts with yfa_). It will be validated and stored encrypted. Send /cancel to stop.");}
+ if(data==="yoto:user_bots")return yotoUserBots(env,chat,id);
+ if(data.startsWith("yoto:user_select:")){
+  const botId=data.split(":")[2];
+  const row=await yotoAccount(env,id);
+  if(!row)return send(env,chat,"Connect Yoto first.");
+  try{
+   const key=await decryptYotoKey(env,row.encrypted_key);
+   const result=await yotoListBots(env,key);
+   const found=(result.bots||[]).some(b=>String(b.bot_id)===String(botId));
+   if(!found)return send(env,chat,"That storage bot is not part of your connected Yoto account.");
+   await env.DB.prepare("UPDATE yoto_accounts SET bot_id=? WHERE user_id=?").bind(String(botId),id).run();
+   return send(env,chat,"✅ Yoto storage bot selected. Future OXIDE uploads will use this storage.",inline([[{text:"🔗 Yoto settings",callback_data:"yoto:user_home"}],[{text:"⬅️ Home",callback_data:"menu:home"}]]));
+  }catch(e){return send(env,chat,"❌ "+e.message);}
  }
  if(data.startsWith("lang:")){const l=data.split(":")[1];if(LANGS.includes(l)){await env.DB.prepare("UPDATE users SET language=? WHERE user_id=?").bind(l,id).run();await home(env,chat,id,l);}return;}
  if(data==="menu:language")return send(env,chat,TXT[lang].welcome,langButtons());
@@ -105,6 +142,19 @@ async function processUpdate(update,env){
  }
  if(text.startsWith("/start")){if(!u.language)return send(env,chat,TXT.en.welcome,langButtons());if(env.REQUIRED_CHANNEL){const m=await api(env.BOT_TOKEN,"getChatMember",{chat_id:env.REQUIRED_CHANNEL,user_id:id});if(!m.ok||!["member","administrator","creator"].includes(m.result.status))return send(env,chat,TXT[lang].sub,inline([[{text:TXT[lang].verify,callback_data:"sub:verify"}]]));}return home(env,chat,id,lang);}
  if(text==="/cancel"){await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();return send(env,chat,"Cancelled.");}
+ if(u.state==="yoto_key"){
+  if(msg.chat.type!=="private")return send(env,chat,"For security, connect Yoto only in a private chat with this bot.");
+  if(!text.startsWith("yfa_"))return send(env,chat,"❌ This does not look like a Yoto User API key. It should start with yfa_. Send again or /cancel.");
+  try{
+   if(!env.YOTO_ENCRYPTION_KEY)throw new Error("The bot administrator has not configured encrypted credential storage yet.");
+   await yotoGetMe(env,text);
+   const encrypted=await encryptYotoKey(env,text);
+   await ensureYotoTables(env);
+   await env.DB.prepare("INSERT INTO yoto_accounts(user_id,encrypted_key,bot_id) VALUES(?,?,NULL) ON CONFLICT(user_id) DO UPDATE SET encrypted_key=excluded.encrypted_key,bot_id=NULL,connected_at=CURRENT_TIMESTAMP").bind(id,encrypted).run();
+   await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();
+   return send(env,chat,"✅ Yoto account connected securely. Now choose your storage bot.",inline([[{text:"🗃 Choose storage bot",callback_data:"yoto:user_bots"}]]));
+  }catch(e){return send(env,chat,"❌ Yoto connection failed: "+e.message+"\nYour key was not saved.");}
+ }
  if(u.state==="add_channel"&&text){try{const g=await api(env.BOT_TOKEN,"getChat",{chat_id:text});if(!g.ok)throw 0;const me=await api(env.BOT_TOKEN,"getMe",{});const m=await api(env.BOT_TOKEN,"getChatMember",{chat_id:g.result.id,user_id:me.result.id});if(!m.ok||!["administrator","creator"].includes(m.result.status)||m.result.can_post_messages===false)throw 0;await env.DB.prepare("INSERT OR IGNORE INTO channels(user_id,chat_id,title,username) VALUES(?,?,?,?)").bind(id,String(g.result.id),g.result.title||String(g.result.id),g.result.username||null).run();await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();return send(env,chat,TXT[lang].added);}catch{return send(env,chat,TXT[lang].badChannel);}}
  if(u.state==="edit_text"){await env.DB.prepare("UPDATE channels SET extra_text=? WHERE id=? AND user_id=?").bind(text,u.state_data,id).run();await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();return send(env,chat,TXT[lang].saved);}
  if(u.state==="edit_image"&&msg.photo){await env.DB.prepare("UPDATE channels SET image_file_id=? WHERE id=? AND user_id=?").bind(msg.photo[msg.photo.length-1].file_id,u.state_data,id).run();await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();return send(env,chat,TXT[lang].saved);}

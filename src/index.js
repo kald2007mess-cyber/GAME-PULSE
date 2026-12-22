@@ -69,6 +69,7 @@ async function ensureUiSchema(env){
  try{await env.DB.prepare("ALTER TABLE users ADD COLUMN ui_message_id INTEGER").run();}catch{}
  try{await env.DB.prepare("ALTER TABLE channels ADD COLUMN post_template TEXT").run();}catch{}
  try{await env.DB.prepare("ALTER TABLE channels ADD COLUMN platform TEXT DEFAULT 'ANDROID'").run();}catch{}
+ try{await env.DB.prepare("ALTER TABLE channels ADD COLUMN publishing_enabled INTEGER NOT NULL DEFAULT 1").run();}catch{}
 }
 async function send(env, chat_id, text, reply_markup, extra={}) {
  await ensureUiSchema(env);
@@ -94,8 +95,41 @@ async function home(env,chat,id,lang){
  };
  return send(env,chat,welcome[lang]||welcome.en,inline([[{text:"🎮 OXIDE",callback_data:"service:oxide"}],[{text:TXT[lang].lang,callback_data:"menu:language"}]]));
 }
-async function channelMenu(env,chat,id,lang){const rows=[[{text:TXT[lang].add,callback_data:"channel:add"}]];const q=await env.DB.prepare("SELECT id,title FROM channels WHERE user_id=? ORDER BY id DESC").bind(id).all();for(const c of q.results||[])rows.push([{text:"📢 "+c.title,callback_data:"channel:open:"+c.id}]);rows.push([{text:TXT[lang].back,callback_data:"menu:home"}]);return send(env,chat,(q.results||[]).length?TXT[lang].oxide:TXT[lang].noChannels,inline(rows));}
-async function channelSettings(env,chat,id,channelId,lang){const c=await env.DB.prepare("SELECT * FROM channels WHERE id=? AND user_id=?").bind(channelId,id).first();if(!c)return send(env,chat,"Channel not found.");return send(env,chat,"📢 "+c.title+"\nID: "+c.chat_id+"\n\n"+(c.extra_text||"No extra text") ,inline([[{text:TXT[lang].preview,callback_data:"setting:preview:"+c.id}],[{text:TXT[lang].text,callback_data:"setting:text:"+c.id},{text:TXT[lang].image,callback_data:"setting:image:"+c.id}],[{text:TXT[lang].reset,callback_data:"setting:reset:"+c.id},{text:TXT[lang].del,callback_data:"channel:delete:"+c.id}],[{text:TXT[lang].back,callback_data:"service:oxide"}]]));}
+async function channelMenu(env,chat,id,lang){
+ const row=await yotoAccount(env,id);
+ const q=await env.DB.prepare("SELECT id,title,publishing_enabled FROM channels WHERE user_id=? ORDER BY id DESC").bind(id).all();
+ const ar=lang==="ar",ru=lang==="ru",tr=lang==="tr";
+ const rows=[
+  [{text:ar?"🔄 استبدال بوت التخزين":ru?"🔄 Заменить бота хранения":tr?"🔄 Depolama botunu değiştir":"🔄 Replace storage bot",callback_data:"yoto:replace"}],
+  [{text:ar?"➕ إضافة قناة (نشر تلقائي)":ru?"➕ Добавить канал (автопубликация)":tr?"➕ Kanal ekle (otomatik yayın)":"➕ Add channel (auto-publish)",callback_data:"channel:add"}]
+ ];
+ for(const c of q.results||[])rows.push([{text:(c.publishing_enabled===0?"⏸ ":"📢 ")+c.title,callback_data:"channel:open:"+c.id}]);
+ rows.push([{text:TXT[lang].back,callback_data:"menu:home"}]);
+ const heading=ar?"🗃 إدارة بوت التخزين والقنوات":ru?"🗃 Управление хранилищем и каналами":tr?"🗃 Depolama ve kanal yönetimi":"🗃 Storage & channel management";
+ return send(env,chat,heading+"\n"+(row?.bot_id?"🤖 "+row.bot_id:"⚠️ No storage bot selected")+"\n"+((q.results||[]).length?"":"\n"+TXT[lang].noChannels),inline(rows));
+}
+async function channelSettings(env,chat,id,channelId,lang){
+ const c=await env.DB.prepare("SELECT * FROM channels WHERE id=? AND user_id=?").bind(channelId,id).first();
+ if(!c)return send(env,chat,"Channel not found.");
+ const ar=lang==="ar",ru=lang==="ru",tr=lang==="tr";
+ const heading=ar?"📢 إدارة قناة النشر":ru?"📢 Управление каналом":tr?"📢 Kanal yönetimi":"📢 Channel publishing";
+ const status=c.publishing_enabled===0?(ar?"⏸ النشر متوقف":ru?"⏸ Публикация остановлена":tr?"⏸ Yayın duraklatıldı":"⏸ Publishing paused"):(ar?"🟢 النشر مفعّل":ru?"🟢 Публикация включена":tr?"🟢 Yayın etkin":"🟢 Publishing enabled");
+ const post=c.post_template||(ar?"⚡ تحديث جديد للعبة OXIDE: Survival Island!\n\n⚙️ الإصدار: /إصدار\n\n✨ /مميزات\n\n📦 رابط التنزيل: /رابط":"⚡ New OXIDE: Survival Island update!\n\n⚙️ VERSION | /إصدار\n\n✨ /مميزات\n\n📦 Download | /رابط");
+ const body=heading+"\n"+c.title+"\n"+status+"\n\n📝 "+(ar?"معاينة المنشور":ru?"Предпросмотр публикации":tr?"Gönderi önizlemesi":"Post preview")+"\n"+post.slice(0,3000);
+ const toggle=c.publishing_enabled===0?(ar?"▶️ تشغيل النشر":ru?"▶️ Включить публикацию":tr?"▶️ Yayını başlat":"▶️ Enable publishing"):(ar?"⏸ إيقاف النشر":ru?"⏸ Остановить публикацию":tr?"⏸ Yayını durdur":"⏸ Pause publishing");
+ const rows=[
+  [{text:ar?"✏️ تعديل منشور":ru?"✏️ Изменить публикацию":tr?"✏️ Gönderiyi düzenle":"✏️ Edit post",callback_data:"setting:text:"+c.id}],
+  [{text:ar?"🖼️ تغيير الصورة":ru?"🖼️ Изменить фото":tr?"🖼️ Fotoğrafı değiştir":"🖼️ Change image",callback_data:"setting:image:"+c.id}],
+  [{text:toggle,callback_data:"channel:toggle:"+c.id}],
+  [{text:ar?"↩️ العودة":ru?"↩️ Назад":tr?"↩️ Geri":"↩️ Back",callback_data:"service:oxide"}]
+ ];
+ if(c.image_file_id){
+  const result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:c.image_file_id,caption:body.slice(0,1024),reply_markup:inline(rows)});
+  if(result?.ok&&result.result?.message_id)await env.DB.prepare("UPDATE users SET ui_message_id=? WHERE user_id=?").bind(result.result.message_id,chat).run().catch(()=>null);
+  return result;
+ }
+ return send(env,chat,body,inline(rows));
+}
 function adminKeyboard() {
  return inline([[{text:"⬅️ تحديث لوحة المدير",callback_data:"admin:home"}]]);
 }

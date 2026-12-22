@@ -84,7 +84,7 @@ async function adminPanel(env, chat) {
   "👥 المستخدمون: " + (users?.total ?? 0),
   "📢 القنوات المسجلة: " + (channels?.total ?? 0),
   "",
-  "Each user connects their own Yoto account from the bot home menu."
+  "One central OXIDE package is uploaded once and distributed to all registered channels."
  ].join("\n");
  return send(env, chat, body, adminKeyboard());
 }

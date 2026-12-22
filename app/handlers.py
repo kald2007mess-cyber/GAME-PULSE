@@ -80,7 +80,7 @@ async def oxide_menu(callback: CallbackQuery, db):
     lang = await db.get_language(callback.from_user.id) or "en"
     channels = await db.list_channels(callback.from_user.id)
     await callback.message.edit_text(
-        "⚡ OXIDE — Channel management\\n\\nAdd the bot to your Telegram channel as an administrator with permission to post messages, then add the channel here.",
+        "⚡ OXIDE — Channel management\n\nAdd the bot to your Telegram channel as an administrator with permission to post messages, then add the channel here.",
         reply_markup=channel_menu_keyboard(channels, lang)
     )
     await callback.answer()
@@ -126,7 +126,7 @@ async def open_channel(callback: CallbackQuery, db):
         return
     lang = await db.get_language(callback.from_user.id) or "en"
     await callback.message.edit_text(
-        f"📢 {channel[1]}\\nID: {channel[3]}\\n\\nExtra text: {channel[4] or 'Not set'}\\nCustom image: {'Yes' if channel[5] else 'No'}",
+        f"📢 {channel[1]}\nID: {channel[3]}\n\nExtra text: {channel[4] or 'Not set'}\nCustom image: {'Yes' if channel[5] else 'No'}",
         reply_markup=channel_settings_keyboard(channel_id, lang)
     )
     await callback.answer()

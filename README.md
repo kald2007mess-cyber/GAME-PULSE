@@ -18,7 +18,7 @@ GAME PULSE is a private Telegram bot and Cloudflare Worker pipeline for distribu
 - OXIDE service and multiple channel registration per user.
 - Checks that GAME PULSE is an administrator with posting permission before saving a channel.
 - Per-channel extra text and image settings, preview and channel customization.
-- Each user connects their own Yoto User API key in a private chat and selects one of their own Yoto storage bots.
+- Each user connects their own Yoto User API key in a private chat and selects one of their own Yoto storage bots. Users who connect after a release can retry the saved update from their Yoto settings menu.
 - No shared Yoto balance or withdrawal features are used.
 
 ## User Yoto connection

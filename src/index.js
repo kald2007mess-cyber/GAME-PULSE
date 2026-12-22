@@ -109,10 +109,14 @@ async function processUpdate(update,env){
   try{
    const key=await decryptYotoKey(env,row.encrypted_key);
    const result=await yotoListBots(env,key);
-   const found=(result.bots||[]).some(b=>String(b.bot_id)===String(botId));
-   if(!found)return send(env,chat,"That storage bot is not part of your connected Yoto account.");
+   const selected=(result.bots||[]).find(b=>String(b.bot_id)===String(botId));
+   if(!selected)return send(env,chat,"That storage bot is not part of your connected Yoto account.");
    await env.DB.prepare("UPDATE yoto_accounts SET bot_id=? WHERE user_id=?").bind(String(botId),id).run();
-   return send(env,chat,"✅ Yoto storage bot selected. Future OXIDE uploads will use this storage.",inline([[{text:"🔗 Yoto settings",callback_data:"yoto:user_home"}],[{text:"⬅️ Home",callback_data:"menu:home"}]]));
+   const openBot=selected.username?"https://t.me/"+selected.username:null;
+   const rows=[];
+   if(openBot)rows.push([{text:"▶️ Open storage bot",url:openBot}]);
+   rows.push([{text:"🔗 Yoto settings",callback_data:"yoto:user_home"}],[{text:"⬅️ Home",callback_data:"menu:home"}]);
+   return send(env,chat,"✅ Yoto storage selected. Before the first upload, open your storage bot and press Start once. Future OXIDE uploads will use this storage.",inline(rows));
   }catch(e){return send(env,chat,"❌ "+e.message);}
  }
  if(data.startsWith("lang:")){const l=data.split(":")[1];if(LANGS.includes(l)){await env.DB.prepare("UPDATE users SET language=? WHERE user_id=?").bind(l,id).run();await home(env,chat,id,l);}return;}

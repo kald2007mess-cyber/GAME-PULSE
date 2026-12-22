@@ -35,4 +35,16 @@ async function processUpdate(update,env){
  if(u.state==="edit_text"){await env.DB.prepare("UPDATE channels SET extra_text=? WHERE id=? AND user_id=?").bind(text,u.state_data,id).run();await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();return send(env,chat,TXT[lang].saved);}
  if(u.state==="edit_image"&&msg.photo){await env.DB.prepare("UPDATE channels SET image_file_id=? WHERE id=? AND user_id=?").bind(msg.photo[msg.photo.length-1].file_id,u.state_data,id).run();await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();return send(env,chat,TXT[lang].saved);}
 }
-export default {async fetch(request,env){if(request.method!=="POST")return new Response("GAME PULSE Worker is running",{status:200});let update;try{update=await request.json();}catch{return new Response("Bad request",{status:400});}try{await processUpdate(update,env);}catch(e){console.error("update failed",e);}return new Response("OK");}};
+export default {async fetch(request,env){
+ const url=new URL(request.url);
+ if(request.method==="GET"&&url.pathname==="/setup"){
+  if(!env.WEBHOOK_SECRET||url.searchParams.get("key")!==env.WEBHOOK_SECRET)return new Response("Unauthorized",{status:401});
+  const result=await api(env.BOT_TOKEN,"setWebhook",{url:url.origin,secret_token:env.WEBHOOK_SECRET,allowed_updates:["message","callback_query"]});
+  return Response.json(result);
+ }
+ if(request.method!=="POST")return new Response("GAME PULSE Worker is running",{status:200});
+ if(env.WEBHOOK_SECRET&&request.headers.get("X-Telegram-Bot-Api-Secret-Token")!==env.WEBHOOK_SECRET)return new Response("Unauthorized",{status:401});
+ let update;try{update=await request.json();}catch{return new Response("Bad request",{status:400});}
+ try{await processUpdate(update,env);}catch(e){console.error("update failed",e);}
+ return new Response("OK");
+}};

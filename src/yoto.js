@@ -81,38 +81,38 @@ export function yotoGetBotRequest(env, requestId) {
   return request(env, "/bots/requests/" + encodeURIComponent(requestId));
 }
 
-export function yotoStartUpload(env, { botId, filename, size, type = "document" }) {
+export function yotoStartUpload(env, { botId, filename, size, type = "document" }, apiKey) {
   return request(env, "/uploads", {
     method: "POST",
     json: { bot_id: String(botId), filename, size, type }
-  });
+  }, apiKey);
 }
 
-export function yotoGetUpload(env, uploadId) {
-  return request(env, "/uploads/" + encodeURIComponent(uploadId));
+export function yotoGetUpload(env, uploadId, apiKey) {
+  return request(env, "/uploads/" + encodeURIComponent(uploadId), {}, apiKey);
 }
 
-export function yotoUploadPart(env, uploadId, partNumber, bytes) {
+export function yotoUploadPart(env, uploadId, partNumber, bytes, apiKey) {
   const body = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   return request(env, "/uploads/" + encodeURIComponent(uploadId) + "/" + partNumber, {
     method: "PUT",
     headers: { "Content-Type": "application/octet-stream" },
     body
-  });
+  }, apiKey);
 }
 
-export function yotoFinishUpload(env, uploadId) {
+export function yotoFinishUpload(env, uploadId, apiKey) {
   return request(env, "/uploads/" + encodeURIComponent(uploadId) + "/finish", {
     method: "POST",
     json: {}
-  });
+  }, apiKey);
 }
 
-export function yotoCreateMaterial(env, { botId, uploadId, name, caption }) {
+export function yotoCreateMaterial(env, { botId, uploadId, name, caption }, apiKey) {
   const body = { bot_id: String(botId), upload_id: uploadId };
   if (name) body.name = name;
   if (caption) body.caption = caption;
-  return request(env, "/materials", { method: "POST", json: body });
+  return request(env, "/materials", { method: "POST", json: body }, apiKey);
 }
 
 export function yotoListMaterials(env, botId, before) {
@@ -139,7 +139,7 @@ export function yotoAddChannel(env, { botId, channel, mode = "check" }) {
  * bridge); a Worker cannot read a phone's local file directly.
  */
 export async function yotoUploadAndPublish(env, {
-  botId, filename, size, source, type = "document", name, caption
+  botId, filename, size, source, type = "document", name, caption, apiKey
 }) {
   if (!source || typeof source.readPart !== "function") {
     throw new Error("A random-access file source with readPart() is required");
@@ -157,13 +157,13 @@ export async function yotoUploadAndPublish(env, {
     throw new Error("A Yoto storage bot ID is required");
   }
 
-  const account = await yotoGetMe(env);
+  const account = await yotoGetMe(env, apiKey);
   const maxBytes = account?.uploads?.max_bytes;
   if (Number.isFinite(maxBytes) && size > maxBytes) {
     throw new Error(`File exceeds this Yoto account limit (${maxBytes} bytes)`);
   }
 
-  const upload = await yotoStartUpload(env, { botId, filename, size, type });
+  const upload = await yotoStartUpload(env, { botId, filename, size, type }, apiKey);
   if (!upload.upload_id || !Number.isInteger(upload.part_size) || upload.part_size < 1 ||
       !Number.isInteger(upload.parts) || upload.parts < 1) {
     throw new Error("Yoto returned an invalid upload plan");
@@ -180,9 +180,9 @@ export async function yotoUploadAndPublish(env, {
   }
 
   // Query state so interrupted uploads can be resumed from the server's accepted parts.
-  const state = await yotoGetUpload(env, upload.upload_id);
+  const state = await yotoGetUpload(env, upload.upload_id, apiKey);
   if (state.ready) {
-    return yotoCreateMaterial(env, { botId, uploadId: upload.upload_id, name, caption });
+    return yotoCreateMaterial(env, { botId, uploadId: upload.upload_id, name, caption }, apiKey);
   }
 
   if (!Array.isArray(state.received_parts) || !Number.isInteger(state.next_part) ||
@@ -213,12 +213,12 @@ export async function yotoUploadAndPublish(env, {
       if (bytes.byteLength !== length) {
         throw new Error(`Source returned ${bytes.byteLength} bytes for part ${partNumber}; expected ${length}`);
       }
-      await yotoUploadPart(env, upload.upload_id, partNumber, bytes);
+      await yotoUploadPart(env, upload.upload_id, partNumber, bytes, apiKey);
     }
   });
   await Promise.all(workers);
 
-  const finished = await yotoFinishUpload(env, upload.upload_id);
+  const finished = await yotoFinishUpload(env, upload.upload_id, apiKey);
   if (!finished.ready) {
     throw new Error("Yoto has not marked the upload ready; do not publish it yet");
   }

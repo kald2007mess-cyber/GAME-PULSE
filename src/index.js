@@ -97,7 +97,7 @@ async function adminYotoAction(env, chat) {
 async function processUpdate(update,env){
  const msg=update.message, cb=update.callback_query;
  if(cb){const data=cb.data||"",id=cb.from.id,chat=cb.message.chat.id;const u=await user(env,id),lang=u.language||"en";await api(env.BOT_TOKEN,"answerCallbackQuery",{callback_query_id:cb.id});
- if(data==="admin:home"||data==="admin:yoto"||data.startsWith("yoto:")){
+ if(data==="admin:home"||data==="admin:yoto"||data==="yoto:me"||data==="yoto:balance"||data==="yoto:bots"||data==="yoto:create"){
   if(!env.ADMIN_ID || String(id)!==String(env.ADMIN_ID))return send(env,chat,"⛔ غير مصرح لك.");
   if(data==="admin:home")return adminPanel(env,chat);
   if(data==="admin:yoto")return send(env,chat,"🗂 Yoto Files — لوحة الإدارة",adminKeyboard());

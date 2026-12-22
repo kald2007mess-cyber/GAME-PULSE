@@ -83,3 +83,27 @@ Deploy the Worker with Wrangler from the repository root after reviewing the con
 4. The selected storage bot is saved against that Telegram user ID and will be the destination for that user's future OXIDE package.
 
 Set a strong random Cloudflare Worker secret named `YOTO_ENCRYPTION_KEY` before enabling this flow. Never request or paste users' keys into public chats. If the secret is lost, stored credentials cannot be decrypted and users must reconnect.
+
+
+## Automatic OXIDE update delivery pipeline
+
+The private ingestion endpoint accepts a package from the trusted phone automation, stages it in Cloudflare R2 in 8 MiB parts, and queues fan-out delivery. The queue consumer uploads the package separately to each user's selected Yoto storage bot using that user's encrypted Yoto credential, then publishes the returned download URL to that user's registered Telegram channels.
+
+### Required Cloudflare resources
+
+- R2 bucket: `game-pulse-oxide-files` (binding `OXIDE_FILES`).
+- Cloudflare Queue: `game-pulse-oxide-upload` (producer and consumer binding `OXIDE_UPLOAD_QUEUE`).
+- D1 tables are declared in `schema.sql`; the Worker also creates its pipeline tables with `CREATE TABLE IF NOT EXISTS`.
+- Worker secrets: `YOTO_ENCRYPTION_KEY` (strong random secret) and `OXIDE_INGEST_SECRET` (strong random secret used by the trusted phone uploader).
+
+### Phone uploader
+
+The script `scripts/oxide_ingest.py` sends a prepared OXIDE split-package archive to the private Worker endpoint. Set `GAME_PULSE_URL` and `OXIDE_INGEST_SECRET` in Termux, then run:
+
+```sh
+python oxide_ingest.py /path/to/OXIDE-version.zip --version 1.25.12131b --notes-file /path/to/release-notes.txt
+```
+
+The file is transferred in 8 MiB HTTPS chunks. The ingestion endpoint is private and does not publish the file itself to a public Telegram channel. After it is queued, GAME PULSE performs the Yoto uploads and channel posts automatically.
+
+This pipeline is implemented in source but is not deployed or end-to-end tested yet. Cloudflare R2/Queue resources and the two secrets must be configured before it can run. The Android phone still needs its OXIDE export/archive automation to call this uploader after a verified Google Play update.

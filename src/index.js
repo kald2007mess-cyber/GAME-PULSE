@@ -173,6 +173,7 @@ async function ensureIngestTables(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS oxide_uploads (upload_id TEXT PRIMARY KEY, filename TEXT NOT NULL, file_size INTEGER NOT NULL, version TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', part_size INTEGER NOT NULL, parts INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'receiving', download_token TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
   try { await env.DB.prepare("ALTER TABLE oxide_uploads ADD COLUMN download_token TEXT").run(); } catch {}
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS oxide_channel_deliveries (upload_id TEXT NOT NULL, user_id INTEGER NOT NULL, channel_id INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', PRIMARY KEY(upload_id,user_id,channel_id))").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS oxide_yoto_links (upload_id TEXT PRIMARY KEY, url TEXT NOT NULL, yoto_upload_id TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
 }
 function json(data,status=200){return new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8"}});}
 function validIngest(request,env){const supplied=request.headers.get("X-OXIDE-INGEST-KEY")||"";return !!env.OXIDE_INGEST_SECRET&&supplied.length===env.OXIDE_INGEST_SECRET.length&&supplied===env.OXIDE_INGEST_SECRET;}
@@ -255,55 +256,83 @@ async function handleDownload(request,env,url){
   "X-Content-Type-Options":"nosniff"
  }});
 }
+function htmlEscape(value){
+ return String(value??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+}
 function buildOxidePost(version,notes,link,extra){
  const header=[
  "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+ "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
  "⚡ New Beta for Oxide: Survival Island!",
  "",
- "⚙️ VERSION | "+version,
+ "⚙️ VERSION | "+htmlEscape(version),
  "",
  "✨What's new."
  ].join("\n");
  const footer=[
  "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
- "ANDROID",
- link,
- "━━━━━━━━━━━━━━━",
- "BETA PC",
+ '<a href="'+htmlEscape(link)+'">ANDROID</a>',
  "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
  ].join("\n");
- const suffix=extra?"\n\n"+String(extra).slice(0,500):"";
+ const suffix=extra?"\n\n"+htmlEscape(extra).slice(0,500):"";
  const available=Math.max(0,4096-header.length-footer.length-suffix.length-2);
- return header+"\n"+String(notes||"New update available.").slice(0,available)+"\n"+footer+suffix;
+ return header+"\n"+htmlEscape(notes||"New update available.").slice(0,available)+"\n"+footer+suffix;
+}
+async function readOxideRange(env, uploadId, offset, length) {
+ const output=new Uint8Array(length);
+ let written=0;
+ while(written<length){
+  const absolute=offset+written, part=Math.floor(absolute/INGEST_PART_BYTES), inside=absolute%INGEST_PART_BYTES;
+  const object=await env.OXIDE_FILES.get("oxide/"+uploadId+"/"+part);
+  if(!object)throw new Error("Missing staged OXIDE file part "+part);
+  const bytes=new Uint8Array(await object.arrayBuffer());
+  const count=Math.min(length-written,bytes.length-inside);
+  if(count<=0)throw new Error("Invalid staged OXIDE part range");
+  output.set(bytes.subarray(inside,inside+count),written); written+=count;
+ }
+ return output;
+}
+async function getYotoDownloadLink(job,env) {
+ const saved=await env.DB.prepare("SELECT url FROM oxide_yoto_links WHERE upload_id=?").bind(job.upload_id).first();
+ if(saved?.url)return saved.url;
+ const apiKey=env.YOTO_API_KEY||env.YOTO_ACCOUNT_KEY;
+ if(!apiKey)throw new Error("Project Yoto API key is missing (YOTO_API_KEY)");
+ let botId=env.YOTO_BOT_ID;
+ if(!botId){
+  const listed=await yotoListBots(env,apiKey), bots=Array.isArray(listed.bots)?listed.bots:[];
+  if(bots.length!==1)throw new Error("Set YOTO_BOT_ID to the project storage bot ID in Worker variables");
+  botId=String(bots[0].bot_id);
+ }
+ const source={readPart:(_part,offset,length)=>readOxideRange(env,job.upload_id,offset,length)};
+ const material=await yotoUploadAndPublish(env,{botId,filename:job.filename,size:job.file_size,source,type:"document",name:"OXIDE "+job.version,caption:"OXIDE Survival Island "+job.version,apiKey});
+ if(!material?.url||!/^https:\/\//i.test(material.url))throw new Error("Yoto did not return a valid download URL");
+ await env.DB.prepare("INSERT OR REPLACE INTO oxide_yoto_links(upload_id,url,yoto_upload_id) VALUES(?,?,?)").bind(job.upload_id,material.url,material.upload_id||null).run();
+ return material.url;
 }
 async function processOxideUpload(uploadId,env,origin){
  await ensureIngestTables(env);
  const job=await env.DB.prepare("SELECT * FROM oxide_uploads WHERE upload_id=?").bind(uploadId).first();
  if(!job)throw new Error("Upload job not found");
- if(!job.download_token)throw new Error("Central download token is missing");
- const link=origin+"/download/"+job.download_token;
  const channels=await env.DB.prepare("SELECT * FROM channels ORDER BY id").all();
- let published=0,failed=0;
+ if(!(channels.results||[]).length){
+  await env.DB.prepare("UPDATE oxide_uploads SET status='complete' WHERE upload_id=?").bind(uploadId).run();
+  console.log("OXIDE upload has no registered channels",uploadId); return;
+ }
+ const link=await getYotoDownloadLink(job,env);
+ let published=0;
  for(const channel of channels.results||[]){
   await env.DB.prepare("INSERT OR IGNORE INTO oxide_channel_deliveries(upload_id,user_id,channel_id,status) VALUES(?,?,?,'pending')").bind(uploadId,channel.user_id,channel.id).run();
   const prior=await env.DB.prepare("SELECT status FROM oxide_channel_deliveries WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,channel.user_id,channel.id).first();
   if(prior?.status==="published")continue;
-  try{
-   const post=buildOxidePost(job.version,job.notes,link,channel.extra_text);
-   const result=await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.chat_id,text:post,disable_web_page_preview:false});
-   if(!result?.ok)throw new Error(result?.description||"Telegram channel publish failed");
-   await env.DB.prepare("UPDATE oxide_channel_deliveries SET status='published' WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,channel.user_id,channel.id).run();
-   published++;
-   await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.user_id,text:"✅ OXIDE "+job.version+" download link was published to "+(channel.title||"your channel")+"."}).catch(()=>null);
-  }catch(error){
-   failed++;
-   console.error("OXIDE channel publish failed",channel.id,error);
-   await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.user_id,text:"❌ OXIDE "+job.version+" could not be published to "+(channel.title||"your channel")+": "+String(error.message||error).slice(0,500)}).catch(()=>null);
-   throw error;
-  }
+  const post=buildOxidePost(job.version,job.notes,link,channel.extra_text);
+  const result=await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.chat_id,text:post,parse_mode:"HTML",disable_web_page_preview:false});
+  if(!result?.ok)throw new Error(result?.description||"Telegram channel publish failed");
+  await env.DB.prepare("UPDATE oxide_channel_deliveries SET status='published' WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,channel.user_id,channel.id).run();
+  published++;
+  await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.user_id,text:"✅ OXIDE "+job.version+" Yoto download link was published to "+(channel.title||"your channel")+"."}).catch(()=>null);
  }
- await env.DB.prepare("UPDATE oxide_uploads SET status=? WHERE upload_id=?").bind(failed?"queued":"complete",uploadId).run();
- console.log("OXIDE central distribution finished",uploadId,{published,failed,link});
+ await env.DB.prepare("UPDATE oxide_uploads SET status='complete' WHERE upload_id=?").bind(uploadId).run();
+ console.log("OXIDE Yoto distribution finished",uploadId,{published,yotoLink:link});
 }
 
 export default {async fetch(request,env){

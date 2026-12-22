@@ -224,7 +224,7 @@ function buildOxidePost(version,notes,link,extra){
  const available=Math.max(0,4096-header.length-footer.length-suffix.length-2);
  return header+"\n"+String(notes||"New update available.").slice(0,available)+"\n"+footer+suffix;
 }
-async function processOxideUpload(uploadId,env){
+async function processOxideUpload(uploadId,env,targetUserId){
  await ensureIngestTables(env);
  const job=await env.DB.prepare("SELECT * FROM oxide_uploads WHERE upload_id=?").bind(uploadId).first();
  if(!job)throw new Error("Upload job not found");
@@ -243,7 +243,9 @@ async function processOxideUpload(uploadId,env){
    return output;
   }
  };
- const accounts=await env.DB.prepare("SELECT user_id,encrypted_key,bot_id FROM yoto_accounts WHERE bot_id IS NOT NULL").all();
+ const accounts=targetUserId
+  ? await env.DB.prepare("SELECT user_id,encrypted_key,bot_id FROM yoto_accounts WHERE bot_id IS NOT NULL AND user_id=?").bind(targetUserId).all()
+  : await env.DB.prepare("SELECT user_id,encrypted_key,bot_id FROM yoto_accounts WHERE bot_id IS NOT NULL AND EXISTS (SELECT 1 FROM channels WHERE channels.user_id=yoto_accounts.user_id)").all();
  for(const account of accounts.results||[]){
   await env.DB.prepare("INSERT OR IGNORE INTO oxide_deliveries(upload_id,user_id,status) VALUES(?,?,'pending')").bind(uploadId,account.user_id).run();
   let delivery=await env.DB.prepare("SELECT * FROM oxide_deliveries WHERE upload_id=? AND user_id=?").bind(uploadId,account.user_id).first();
@@ -274,7 +276,8 @@ async function processOxideUpload(uploadId,env){
    await api(env.BOT_TOKEN,"sendMessage",{chat_id:account.user_id,text:"❌ OXIDE "+job.version+" could not be delivered: "+String(error.message||error).slice(0,700)}).catch(()=>null);
   }
  }
- await env.DB.prepare("UPDATE oxide_uploads SET status='complete' WHERE upload_id=?").bind(uploadId).run();
+ const unfinished=await env.DB.prepare("SELECT COUNT(*) AS total FROM oxide_deliveries WHERE upload_id=? AND status NOT IN ('published','failed')").bind(uploadId).first();
+ if(!unfinished?.total)await env.DB.prepare("UPDATE oxide_uploads SET status='complete' WHERE upload_id=?").bind(uploadId).run();
 }
 
 export default {async fetch(request,env){

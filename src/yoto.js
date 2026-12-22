@@ -146,6 +146,15 @@ export async function yotoUploadAndPublish(env, {
   if (!Number.isSafeInteger(size) || size < 1) {
     throw new Error("File size must be a positive safe integer");
   }
+  if (typeof filename !== "string" || filename.length < 1 || filename.length > 180) {
+    throw new Error("Filename must contain 1 to 180 characters");
+  }
+  if (!["document", "photo", "video", "audio", "animation"].includes(type)) {
+    throw new Error("Unsupported Yoto upload type");
+  }
+  if (botId === undefined || botId === null || String(botId).length === 0) {
+    throw new Error("A Yoto storage bot ID is required");
+  }
 
   const account = await yotoGetMe(env);
   const maxBytes = account?.uploads?.max_bytes;
@@ -161,6 +170,13 @@ export async function yotoUploadAndPublish(env, {
   if (upload.parts > 4000) {
     throw new Error("Yoto upload plan exceeds the documented part-number limit");
   }
+  const expectedParts = Math.ceil(size / upload.part_size);
+  if (upload.parts !== expectedParts) {
+    throw new Error("Yoto returned a part count inconsistent with the file size and part_size");
+  }
+  if (upload.size !== undefined && upload.size !== size) {
+    throw new Error("Yoto upload plan size does not match the source file size");
+  }
 
   // Query state so interrupted uploads can be resumed from the server's accepted parts.
   const state = await yotoGetUpload(env, upload.upload_id);
@@ -168,8 +184,17 @@ export async function yotoUploadAndPublish(env, {
     return yotoCreateMaterial(env, { botId, uploadId: upload.upload_id, name, caption });
   }
 
-  const received = new Set(state.received_parts || []);
-  const firstMissing = Number.isInteger(state.next_part) ? state.next_part : 0;
+  if (!Array.isArray(state.received_parts) || !Number.isInteger(state.next_part) ||
+      state.next_part < 0 || state.next_part > upload.parts) {
+    throw new Error("Yoto returned an invalid upload resume state");
+  }
+  const received = new Set(state.received_parts);
+  for (const part of received) {
+    if (!Number.isInteger(part) || part < 0 || part >= upload.parts) {
+      throw new Error("Yoto returned an invalid received part number");
+    }
+  }
+  const firstMissing = state.next_part;
   const missing = [];
   for (let part = firstMissing; part < upload.parts; part += 1) {
     if (!received.has(part)) missing.push(part);

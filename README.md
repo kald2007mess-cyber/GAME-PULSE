@@ -21,9 +21,10 @@ GAME PULSE is a Cloudflare Worker Telegram bot for managing game-update announce
 
 ## Yoto User API layer
 
-Yoto integration is being built independently before it is connected to the bot.
+Yoto account controls are now connected to the administrator menu in the Telegram bot.
 
 - API wrapper: `src/yoto.js`
+- Admin menu: `/admin` → Yoto Files, or `/yoto`.
 - HTTP Range source adapter: `src/yoto-source.js`
 - Configure the Cloudflare secret `YOTO_ACCOUNT_KEY` only when preparing the integration environment.
 - Never put API keys in source code, commits, Telegram messages, or logs.
@@ -47,7 +48,8 @@ A Cloudflare Worker cannot read a phone's local storage directly. Telegram Bot A
 
 ## Not connected / not verified yet
 
-- Yoto API credentials and real account calls.
+- Yoto upload and material publishing from an actual file source (not connected to a user-facing upload flow yet).
+- Yoto API credentials and real account calls remain unverified.
 - MTProto large-file bridge / authorized file staging.
 - Automatic OXIDE package discovery and file ingestion.
 - Yoto-to-channel publishing flow.

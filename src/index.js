@@ -135,7 +135,7 @@ async function processUpdate(update,env){
  if(text.startsWith("/start")){if(!u.language)return send(env,chat,TXT.en.welcome,langButtons());if(env.REQUIRED_CHANNEL){const m=await api(env.BOT_TOKEN,"getChatMember",{chat_id:env.REQUIRED_CHANNEL,user_id:id});if(!m.ok||!["member","administrator","creator"].includes(m.result.status))return send(env,chat,TXT[lang].sub,inline([[{text:TXT[lang].verify,callback_data:"sub:verify"}]]));}return home(env,chat,id,lang);}
  if(text==="/cancel"){await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();return send(env,chat,"Cancelled.");}
  if(u.state==="yoto_key"){
-  if(msg.chat.type!=="private")return send(env,chat,"For security, connect Yoto only in a private chat with this bot.");
+  if(msg.chat.type!=="private"){await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:msg.message_id}).catch(()=>null);return send(env,chat,"For security, connect Yoto only in a private chat with this bot. The submitted message was removed if Telegram allowed it.");}
   await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:msg.message_id}).catch(()=>null);
   if(!text.startsWith("yfa_"))return send(env,chat,"❌ This does not look like a Yoto User API key. The submitted message was removed when Telegram allowed it. Send a valid key again or /cancel.");
   try{
@@ -307,7 +307,9 @@ async queue(batch,env){
     const targets=(accounts.results||[]).map(row=>({body:{uploadId,userId:row.user_id}}));
     for(const row of accounts.results||[])await env.DB.prepare("INSERT OR IGNORE INTO oxide_deliveries(upload_id,user_id,status) VALUES(?,?,'pending')").bind(uploadId,row.user_id).run();
     for(let i=0;i<targets.length;i+=100)await env.OXIDE_UPLOAD_QUEUE.sendBatch(targets.slice(i,i+100));
-    if(!targets.length)await env.DB.prepare("UPDATE oxide_uploads SET status='complete' WHERE upload_id=?").bind(uploadId).run();
+    const unconfigured=await env.DB.prepare("SELECT user_id FROM users WHERE EXISTS (SELECT 1 FROM channels WHERE channels.user_id=users.user_id) AND NOT EXISTS (SELECT 1 FROM yoto_accounts WHERE yoto_accounts.user_id=users.user_id AND yoto_accounts.bot_id IS NOT NULL)").all();
+   for(const row of unconfigured.results||[])await api(env.BOT_TOKEN,"sendMessage",{chat_id:row.user_id,text:"⚠️ A new OXIDE update is available, but your Yoto account or storage bot is not connected. Open GAME PULSE → Yoto Files account to enable automatic delivery."});
+   if(!targets.length)await env.DB.prepare("UPDATE oxide_uploads SET status='complete' WHERE upload_id=?").bind(uploadId).run();
    }
   }catch(error){console.error("oxide upload job failed",error);message.retry();}
  }

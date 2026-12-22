@@ -85,12 +85,8 @@ async function adminPanel(env, chat) {
   "📢 القنوات المسجلة: " + (channels?.total ?? 0),
   "",
   "Each user connects their own Yoto account from the bot home menu."
- ].join("\\n");
+ ].join("\n");
  return send(env, chat, body, adminKeyboard());
-}
-function safeJson(value) {
- const out = JSON.stringify(value, null, 2) || String(value);
- return out.length > 3500 ? out.slice(0, 3500) + "\\n… (تم اختصار النتيجة)" : out;
 }
 async function processUpdate(update,env){
  const msg=update.message, cb=update.callback_query;

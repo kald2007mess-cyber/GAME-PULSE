@@ -1,6 +1,7 @@
 import {
   yotoGetMe,
-  yotoListBots
+  yotoListBots,
+  yotoUploadAndPublish
 } from "./yoto.js";
 
 const LANGS = ["en", "ru", "ar", "tr"];
@@ -160,8 +161,132 @@ async function processUpdate(update,env){
  if(u.state==="edit_text"){await env.DB.prepare("UPDATE channels SET extra_text=? WHERE id=? AND user_id=?").bind(text,u.state_data,id).run();await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();return send(env,chat,TXT[lang].saved);}
  if(u.state==="edit_image"&&msg.photo){await env.DB.prepare("UPDATE channels SET image_file_id=? WHERE id=? AND user_id=?").bind(msg.photo[msg.photo.length-1].file_id,u.state_data,id).run();await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();return send(env,chat,TXT[lang].saved);}
 }
+
+const INGEST_PART_BYTES = 8 * 1024 * 1024;
+async function ensureIngestTables(env) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS oxide_uploads (upload_id TEXT PRIMARY KEY, filename TEXT NOT NULL, file_size INTEGER NOT NULL, version TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', part_size INTEGER NOT NULL, parts INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'receiving', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS oxide_deliveries (upload_id TEXT NOT NULL, user_id INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', material_url TEXT, error TEXT, PRIMARY KEY(upload_id,user_id))").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS oxide_channel_deliveries (upload_id TEXT NOT NULL, user_id INTEGER NOT NULL, channel_id INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', PRIMARY KEY(upload_id,user_id,channel_id))").run();
+}
+function json(data,status=200){return new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8"}});}
+function validIngest(request,env){const supplied=request.headers.get("X-OXIDE-INGEST-KEY")||"";return !!env.OXIDE_INGEST_SECRET&&supplied.length===env.OXIDE_INGEST_SECRET.length&&supplied===env.OXIDE_INGEST_SECRET;}
+async function handleIngest(request,env,url){
+ if(!validIngest(request,env))return json({ok:false,error:"unauthorized"},401);
+ if(!env.OXIDE_FILES||!env.OXIDE_UPLOAD_QUEUE)return json({ok:false,error:"R2 or upload queue binding is missing"},503);
+ await ensureIngestTables(env);
+ if(request.method==="POST"&&url.pathname==="/ingest/start"){
+  let body;try{body=await request.json();}catch{return json({ok:false,error:"invalid_json"},400);}
+  const filename=String(body.filename||"");
+  const size=Number(body.size);
+  const version=String(body.version||"").slice(0,40);
+  const notes=String(body.notes||"").slice(0,3000);
+  if(!filename||filename.length>180||!Number.isSafeInteger(size)||size<1||size>2_000_000_000||!version)return json({ok:false,error:"invalid_file_metadata"},400);
+  const parts=Math.ceil(size/INGEST_PART_BYTES);
+  if(parts>4000)return json({ok:false,error:"too_many_parts"},413);
+  const uploadId=crypto.randomUUID();
+  await env.DB.prepare("INSERT INTO oxide_uploads(upload_id,filename,file_size,version,notes,part_size,parts) VALUES(?,?,?,?,?,?,?)").bind(uploadId,filename,size,version,notes,INGEST_PART_BYTES,parts).run();
+  return json({ok:true,upload_id:uploadId,part_size:INGEST_PART_BYTES,parts});
+ }
+ const partMatch=url.pathname.match(/^\/ingest\/([0-9a-f-]{36})\/(\d+)$/);
+ if(request.method==="PUT"&&partMatch){
+  const [,uploadId,partText]=partMatch,part=Number(partText);
+  const job=await env.DB.prepare("SELECT * FROM oxide_uploads WHERE upload_id=?").bind(uploadId).first();
+  if(!job||job.status!=="receiving")return json({ok:false,error:"upload_not_receiving"},404);
+  if(!Number.isInteger(part)||part<0||part>=job.parts)return json({ok:false,error:"invalid_part"},400);
+  const expected=Math.min(job.part_size,job.file_size-part*job.part_size);
+  const bytes=await request.arrayBuffer();
+  if(bytes.byteLength!==expected)return json({ok:false,error:"wrong_part_size",expected,received:bytes.byteLength},400);
+  await env.OXIDE_FILES.put("oxide/"+uploadId+"/"+part,bytes,{httpMetadata:{contentType:"application/octet-stream"}});
+  return json({ok:true,part,bytes:bytes.byteLength});
+ }
+ const completeMatch=url.pathname.match(/^\/ingest\/([0-9a-f-]{36})\/complete$/);
+ if(request.method==="POST"&&completeMatch){
+  const uploadId=completeMatch[1];
+  const job=await env.DB.prepare("SELECT * FROM oxide_uploads WHERE upload_id=?").bind(uploadId).first();
+  if(!job)return json({ok:false,error:"upload_not_found"},404);
+  if(job.status==="complete"||job.status==="queued")return json({ok:true,status:job.status});
+  for(let i=0;i<job.parts;i++){if(!await env.OXIDE_FILES.head("oxide/"+uploadId+"/"+i))return json({ok:false,error:"missing_part",part:i},409);}
+  await env.DB.prepare("UPDATE oxide_uploads SET status='queued' WHERE upload_id=?").bind(uploadId).run();
+  await env.OXIDE_UPLOAD_QUEUE.send({uploadId});
+  return json({ok:true,status:"queued"});
+ }
+ return json({ok:false,error:"not_found"},404);
+}
+function buildOxidePost(version,notes,link,extra){
+ const body=[
+ "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+ "⚡ New Beta for Oxide: Survival Island!",
+ "",
+ "⚙️ VERSION | "+version,
+ "",
+ "✨What's new.",
+ notes||"New update available.",
+ "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+ "ANDROID",
+ link,
+ "━━━━━━━━━━━━━━━",
+ "BETA PC",
+ "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+ ];
+ if(extra)body.push("",extra);
+ return body.join("\n").slice(0,4096);
+}
+async function processOxideUpload(uploadId,env){
+ await ensureIngestTables(env);
+ const job=await env.DB.prepare("SELECT * FROM oxide_uploads WHERE upload_id=?").bind(uploadId).first();
+ if(!job)throw new Error("Upload job not found");
+ const source={
+  async readPart(_partNumber,offset,length){
+   const output=new Uint8Array(length);let copied=0;
+   while(copied<length){
+    const absolute=offset+copied,stagePart=Math.floor(absolute/job.part_size),local=absolute%job.part_size;
+    const take=Math.min(length-copied,job.part_size-local);
+    const object=await env.OXIDE_FILES.get("oxide/"+uploadId+"/"+stagePart,{range:{offset:local,length:take}});
+    if(!object)throw new Error("Staged file part is missing: "+stagePart);
+    const bytes=new Uint8Array(await object.arrayBuffer());
+    if(bytes.byteLength!==take)throw new Error("Staged range returned an unexpected byte count");
+    output.set(bytes,copied);copied+=take;
+   }
+   return output;
+  }
+ };
+ const accounts=await env.DB.prepare("SELECT user_id,encrypted_key,bot_id FROM yoto_accounts WHERE bot_id IS NOT NULL").all();
+ for(const account of accounts.results||[]){
+  await env.DB.prepare("INSERT OR IGNORE INTO oxide_deliveries(upload_id,user_id,status) VALUES(?,?,'pending')").bind(uploadId,account.user_id).run();
+  let delivery=await env.DB.prepare("SELECT * FROM oxide_deliveries WHERE upload_id=? AND user_id=?").bind(uploadId,account.user_id).first();
+  if(delivery.status==="published")continue;
+  try{
+   let materialUrl=delivery.material_url;
+   if(!materialUrl){
+    const key=await decryptYotoKey(env,account.encrypted_key);
+    const material=await yotoUploadAndPublish(env,{botId:account.bot_id,filename:job.filename,size:job.file_size,source,type:"document",name:("OXIDE "+job.version).slice(0,64),caption:job.notes.slice(0,1024),apiKey:key});
+    if(!material?.url)throw new Error("Yoto did not return a download URL");
+    materialUrl=material.url;
+    await env.DB.prepare("UPDATE oxide_deliveries SET status='uploaded',material_url=?,error=NULL WHERE upload_id=? AND user_id=?").bind(materialUrl,uploadId,account.user_id).run();
+   }
+   const channels=await env.DB.prepare("SELECT * FROM channels WHERE user_id=?").bind(account.user_id).all();
+   for(const channel of channels.results||[]){
+    await env.DB.prepare("INSERT OR IGNORE INTO oxide_channel_deliveries(upload_id,user_id,channel_id,status) VALUES(?,?,?,'pending')").bind(uploadId,account.user_id,channel.id).run();
+    const sent=await env.DB.prepare("SELECT status FROM oxide_channel_deliveries WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,account.user_id,channel.id).first();
+    if(sent?.status==="published")continue;
+    const post=buildOxidePost(job.version,job.notes,materialUrl,channel.extra_text);
+    const result=await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.chat_id,text:post,disable_web_page_preview:false});
+    if(!result?.ok)throw new Error("Telegram channel publish failed: "+(result?.description||"unknown error"));
+    await env.DB.prepare("UPDATE oxide_channel_deliveries SET status='published' WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,account.user_id,channel.id).run();
+   }
+   await env.DB.prepare("UPDATE oxide_deliveries SET status='published',error=NULL WHERE upload_id=? AND user_id=?").bind(uploadId,account.user_id).run();
+   await api(env.BOT_TOKEN,"sendMessage",{chat_id:account.user_id,text:"✅ OXIDE "+job.version+" was published to your registered channels."});
+  }catch(error){
+   await env.DB.prepare("UPDATE oxide_deliveries SET status='failed',error=? WHERE upload_id=? AND user_id=?").bind(String(error.message||error).slice(0,500),uploadId,account.user_id).run();
+   await api(env.BOT_TOKEN,"sendMessage",{chat_id:account.user_id,text:"❌ OXIDE "+job.version+" could not be delivered: "+String(error.message||error).slice(0,700)}).catch(()=>null);
+  }
+ }
+ await env.DB.prepare("UPDATE oxide_uploads SET status='complete' WHERE upload_id=?").bind(uploadId).run();
+}
+
 export default {async fetch(request,env){
  const url=new URL(request.url);
+ if(url.pathname.startsWith("/ingest/"))return handleIngest(request,env,url);
  if(request.method==="GET"&&url.pathname==="/setup"){
   if(!env.WEBHOOK_SECRET||url.searchParams.get("key")!==env.WEBHOOK_SECRET)return new Response("Unauthorized",{status:401});
   const result=await api(env.BOT_TOKEN,"setWebhook",{url:url.origin,secret_token:env.WEBHOOK_SECRET,allowed_updates:["message","callback_query"]});
@@ -172,4 +297,10 @@ export default {async fetch(request,env){
  let update;try{update=await request.json();}catch{return new Response("Bad request",{status:400});}
  try{await processUpdate(update,env);}catch(e){console.error("update failed",e);}
  return new Response("OK");
+},
+async queue(batch,env){
+ for(const message of batch.messages){
+  try{await processOxideUpload(message.body.uploadId,env);}
+  catch(error){console.error("oxide upload job failed",error);message.retry();}
+ }
 }};

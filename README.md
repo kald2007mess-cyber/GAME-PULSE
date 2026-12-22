@@ -53,7 +53,7 @@ See [`docs/CLOUDFLARE_SETUP.md`](docs/CLOUDFLARE_SETUP.md) for the dashboard ste
 ## Required Cloudflare configuration
 
 - D1 binding: `DB` -> `game-pulse-db`
-- R2 binding: `OXIDE_FILES` -> bucket `game-pulse-oxide-files`
+- R2 binding: `OXIDE_FILES` -> bucket `game-pulse-oxide-file` (singular)
 - Queue producer/consumer binding: `OXIDE_UPLOAD_QUEUE` -> queue `game-pulse-oxide-upload`
 - Secret: `BOT_TOKEN`
 - Secret: `WEBHOOK_SECRET`

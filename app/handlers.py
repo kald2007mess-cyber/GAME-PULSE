@@ -148,19 +148,25 @@ async def save_extra_text(message: Message, db, state: FSMContext):
         await message.answer("Cancelled.")
         return
     data = await state.get_data()
-    await db.set_extra_text(message.from_user.id, data["channel_id"], message.text or message.caption or "")
+    channel_id = data["channel_id"]
+    await db.set_extra_text(message.from_user.id, channel_id, message.text or message.caption or "")
     await state.clear()
-    await message.answer("✅ Extra text saved for this channel.")
+    await message.answer("✅ Extra text saved for this channel.", reply_markup=channel_settings_keyboard(channel_id))
 
 @router.message(ChannelSetup.waiting_image, F.photo)
 async def save_channel_image(message: Message, db, state: FSMContext):
     data = await state.get_data()
-    await db.set_image(message.from_user.id, data["channel_id"], message.photo[-1].file_id)
+    channel_id = data["channel_id"]
+    await db.set_image(message.from_user.id, channel_id, message.photo[-1].file_id)
     await state.clear()
-    await message.answer("✅ Image saved for this channel.")
+    await message.answer("✅ Image saved for this channel.", reply_markup=channel_settings_keyboard(channel_id))
 
 @router.message(ChannelSetup.waiting_image)
-async def image_required(message: Message):
+async def image_required(message: Message, state: FSMContext):
+    if (message.text or "").strip() == "/cancel":
+        await state.clear()
+        await message.answer("Cancelled.")
+        return
     await message.answer("Please send an image, or /cancel to stop.")
 
 @router.callback_query(F.data.startswith("setting:preview:"))

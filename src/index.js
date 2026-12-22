@@ -101,6 +101,7 @@ async function channelMenu(env,chat,id,lang){
  const rows=[
   [{text:ar?"🔄 تبديل بوت تخزين":ru?"🔄 Сменить бота хранения":tr?"🔄 Depolama botunu değiştir":"🔄 Change storage bot",callback_data:"yoto:replace"}],
   [{text:ar?"📢 قناتي":ru?"📢 Мой канал":tr?"📢 Kanalım":"📢 My channel",callback_data:"channel:mine"}],
+  [{text:ar?"🔌 إلغاء ربط API":ru?"🔌 Отключить API":tr?"🔌 API bağlantısını kes":"🔌 Unlink API",callback_data:"yoto:unlink"}],
   [{text:ar?"↩️ العودة":ru?"↩️ Назад":tr?"↩️ Geri":"↩️ Back",callback_data:"menu:home"}]
  ];
  const heading=ar?"🗃 إدارة التخزين والقنوات":ru?"🗃 Хранилище и каналы":tr?"🗃 Depolama ve kanallar":"🗃 Storage & channels";
@@ -201,6 +202,17 @@ async function processUpdate(update,env){
     await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();
     return channelMenu(env,chat,id,lang);
    }catch(e){return replaceScreen(env,chat,cb.message,"❌ "+e.message);}
+  }
+  if(data==="yoto:unlink"){
+   const prompt=lang==="ar"?"⚠️ هل تريد إلغاء ربط حساب Yoto API؟\\n\\nسيتم حذف مفتاح API وبوت التخزين المختار من GAME PULSE. لن تُحذف قنواتك أو إعدادات منشوراتك.":lang==="ru"?"⚠️ Отключить аккаунт Yoto API?\\n\\nКлюч API и выбранный бот хранения будут удалены из GAME PULSE. Ваши каналы и настройки публикаций останутся.":lang==="tr"?"⚠️ Yoto API bağlantısı kesilsin mi?\\n\\nAPI anahtarı ve seçili depolama botu GAME PULSE'tan silinir. Kanallarınız ve gönderi ayarlarınız korunur.":"⚠️ Unlink your Yoto API account?\\n\\nYour API key and selected storage bot will be removed from GAME PULSE. Your channels and post settings will remain.";
+   const rows=[[{text:lang==="ar"?"✅ نعم، إلغاء الربط":lang==="ru"?"✅ Да, отключить":lang==="tr"?"✅ Evet, bağlantıyı kes":"✅ Yes, unlink",callback_data:"yoto:unlink_confirm"}],[{text:TXT[lang].back,callback_data:"service:oxide"}]];
+   return replaceScreen(env,chat,cb.message,prompt,inline(rows));
+  }
+  if(data==="yoto:unlink_confirm"){
+   await env.DB.prepare("DELETE FROM yoto_accounts WHERE user_id=?").bind(id).run();
+   await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();
+   const done=lang==="ar"?"✅ تم إلغاء ربط Yoto API وحذف المفتاح المحفوظ. قنواتك وإعداداتها لم تتغير.":lang==="ru"?"✅ Yoto API отключён, сохранённый ключ удалён. Каналы и настройки не изменены.":lang==="tr"?"✅ Yoto API bağlantısı kesildi ve kayıtlı anahtar silindi. Kanallarınız ve ayarlarınız korundu.":"✅ Yoto API has been unlinked and the stored key deleted. Your channels and settings are unchanged.";
+   return replaceScreen(env,chat,cb.message,done,inline([[{text:lang==="ar"?"🔗 ربط API من جديد":lang==="ru"?"🔗 Подключить API снова":lang==="tr"?"🔗 API'yi yeniden bağla":"🔗 Connect API again",callback_data:"service:oxide"}],[{text:TXT[lang].back,callback_data:"menu:home"}]]));
   }
   if(data==="yoto:replace"){
    const row=await yotoAccount(env,id);if(!row)return replaceScreen(env,chat,cb.message,t.yoto);

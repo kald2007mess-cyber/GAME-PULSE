@@ -328,7 +328,10 @@ async queue(batch,env){
     for(const row of accounts.results||[])await env.DB.prepare("INSERT OR IGNORE INTO oxide_deliveries(upload_id,user_id,status) VALUES(?,?,'pending')").bind(uploadId,row.user_id).run();
     for(let i=0;i<targets.length;i+=100)await env.OXIDE_UPLOAD_QUEUE.sendBatch(targets.slice(i,i+100));
     const unconfigured=await env.DB.prepare("SELECT user_id FROM users WHERE EXISTS (SELECT 1 FROM channels WHERE channels.user_id=users.user_id) AND NOT EXISTS (SELECT 1 FROM yoto_accounts WHERE yoto_accounts.user_id=users.user_id AND yoto_accounts.bot_id IS NOT NULL)").all();
-   for(const row of unconfigured.results||[])await api(env.BOT_TOKEN,"sendMessage",{chat_id:row.user_id,text:"⚠️ A new OXIDE update is available, but your Yoto account or storage bot is not connected. Open GAME PULSE → Yoto Files account to enable automatic delivery."});
+   for(const row of unconfigured.results||[]){
+    await env.DB.prepare("INSERT OR IGNORE INTO oxide_deliveries(upload_id,user_id,status,error) VALUES(?,?,'failed','Yoto account or storage bot is not connected')").bind(uploadId,row.user_id).run();
+    await api(env.BOT_TOKEN,"sendMessage",{chat_id:row.user_id,text:"⚠️ A new OXIDE update is available, but your Yoto account or storage bot is not connected. Open GAME PULSE → Yoto Files account to connect it; you can retry this update later."});
+   }
    if(!targets.length)await env.DB.prepare("UPDATE oxide_uploads SET status='complete' WHERE upload_id=?").bind(uploadId).run();
    }
   }catch(error){console.error("oxide upload job failed",error);message.retry();}

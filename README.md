@@ -8,7 +8,7 @@ GAME PULSE is a Telegram bot and Cloudflare Worker pipeline for distributing eac
 2. Termux/MacroDroid detects the installed version and exports the complete APK split set into one ZIP archive.
 3. The phone sends that archive privately over HTTPS in 8 MiB chunks to GAME PULSE.
 4. GAME PULSE stores the chunks once in the private Cloudflare R2 bucket.
-5. GAME PULSE creates one unguessable download URL and publishes the same URL to every registered Telegram channel.
+5. GAME PULSE transfers the staged package to the administrator's central Yoto storage once, then publishes the same Yoto download URL to every enabled registered Telegram channel.
 6. The R2 objects remain private; the Worker streams the ZIP only when someone opens its secret download URL.
 
 **No per-user Yoto upload is performed.** Users do not need a Yoto API key or storage bot. The download URL is a bearer link: anyone who receives it can download the package, so share it only where intended.
@@ -20,7 +20,7 @@ GAME PULSE is a Telegram bot and Cloudflare Worker pipeline for distributing eac
 - OXIDE service and multiple channel registration per user.
 - Checks that GAME PULSE is an administrator with posting permission before saving a channel.
 - Per-channel extra text, preview and channel customization.
-- The same central OXIDE download URL is posted to every registered channel; upload/storage is not repeated for each user.
+- One central Yoto upload is reused for every registered channel; no per-user Yoto upload is performed.
 
 ## Private phone ingestion
 
@@ -54,7 +54,7 @@ See [`docs/CLOUDFLARE_SETUP.md`](docs/CLOUDFLARE_SETUP.md) for dashboard setup.
 - Secret: `OXIDE_INGEST_SECRET` (strong random phone-ingestion secret)
 - Variable: `ADMIN_ID`
 
-`YOTO_ENCRYPTION_KEY` may remain in Cloudflare from the earlier design, but the central-upload flow no longer uses Yoto credentials. D1 schema is in `schema.sql`; the Worker also creates/migrates the ingestion tables at runtime.
+The administrator must connect one Yoto account in GAME PULSE and select its storage bot; this account is used for the single central upload. `YOTO_ENCRYPTION_KEY` must be configured to encrypt that account's API key. D1 schema is in `schema.sql`; the Worker also creates/migrates the ingestion tables at runtime.
 
 ## Verification status
 

@@ -471,10 +471,12 @@ async function processOxideUpload(uploadId,env,origin){
  await ensureIngestTables(env);
  const job=await env.DB.prepare("SELECT * FROM oxide_uploads WHERE upload_id=?").bind(uploadId).first();
  if(!job)throw new Error("Upload job not found");
+ if(!job.download_token)throw new Error("Central download token is missing");
  const channels=await env.DB.prepare("SELECT * FROM channels ORDER BY id").all();
+ const downloadUrl=String(origin).replace(/\\/$/,"")+"/download/"+job.download_token;
  if(!(channels.results||[]).length){
   await env.DB.prepare("UPDATE oxide_uploads SET status='complete' WHERE upload_id=?").bind(uploadId).run();
-  console.log("OXIDE upload has no registered channels",uploadId); return;
+  console.log("OXIDE upload stored centrally; no registered channels",uploadId); return;
  }
  let published=0;
  for(const channel of channels.results||[]){
@@ -482,8 +484,7 @@ async function processOxideUpload(uploadId,env,origin){
   await env.DB.prepare("INSERT OR IGNORE INTO oxide_channel_deliveries(upload_id,user_id,channel_id,status) VALUES(?,?,?,'pending')").bind(uploadId,channel.user_id,channel.id).run();
   const prior=await env.DB.prepare("SELECT status FROM oxide_channel_deliveries WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,channel.user_id,channel.id).first();
   if(prior?.status==="published")continue;
-  const link=await getYotoDownloadLink(job,env,channel.user_id);
-  const post=buildOxidePost(job.version,job.notes,link,channel.extra_text,channel.post_template);
+  const post=buildOxidePost(job.version,job.notes,downloadUrl,channel.extra_text,channel.post_template);
   let result;
   if(channel.image_file_id&&post.length<=1024)result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:channel.image_file_id,caption:post,parse_mode:"HTML"});
   else{
@@ -493,10 +494,10 @@ async function processOxideUpload(uploadId,env,origin){
   if(!result?.ok)throw new Error(result?.description||"Telegram channel publish failed");
   await env.DB.prepare("UPDATE oxide_channel_deliveries SET status='published' WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,channel.user_id,channel.id).run();
   published++;
-  await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.user_id,text:"✅ OXIDE "+job.version+" Yoto download link was published to "+(channel.title||"your channel")+"."}).catch(()=>null);
+  await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.user_id,text:"✅ OXIDE "+job.version+" was published using the central GAME PULSE download link."}).catch(()=>null);
  }
  await env.DB.prepare("UPDATE oxide_uploads SET status='complete' WHERE upload_id=?").bind(uploadId).run();
- console.log("OXIDE Yoto distribution finished",uploadId,{published,perUserYoto:true});
+ console.log("OXIDE central R2 distribution finished",uploadId,{published,oneCentralUpload:true});
 }
 
 export default {async fetch(request,env){

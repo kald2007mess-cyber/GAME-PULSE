@@ -101,7 +101,7 @@ The private ingestion endpoint accepts a package from the trusted phone automati
 The script `scripts/oxide_ingest.py` sends a prepared OXIDE split-package archive to the private Worker endpoint. Set `GAME_PULSE_URL` and `OXIDE_INGEST_SECRET` in Termux, then run:
 
 ```sh
-python oxide_ingest.py /path/to/OXIDE-version.zip --version 1.25.12131b --notes-file /path/to/release-notes.txt
+python scripts/oxide_ingest.py /path/to/OXIDE-version.zip --version 1.25.12131b --notes-file /path/to/release-notes.txt
 ```
 
 The file is transferred in 8 MiB HTTPS chunks. The ingestion endpoint is private and does not publish the file itself to a public Telegram channel. After it is queued, GAME PULSE performs the Yoto uploads and channel posts automatically.

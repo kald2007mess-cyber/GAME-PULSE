@@ -1,0 +1,7 @@
+LANGUAGES={'en':'🇬🇧 English','ru':'🇷🇺 Русский','ar':'🇩🇿 العربية','tr':'🇹🇷 Türkçe'}
+TEXT={
+'en':{'welcome':'Welcome to GAME PULSE! Choose your language.','home':'🎮 GAME PULSE\nChoose a service:','oxide':'⚡ OXIDE','join':'Join channel','verify':'Verify','subscription':'Join our channel first, then press Verify.','not_joined':'You have not joined the required channel yet.','verified':'Subscription verified!','soon':'This section is being prepared.'},
+'ru':{'welcome':'Добро пожаловать в GAME PULSE! Выберите язык.','home':'🎮 GAME PULSE\nВыберите сервис:','oxide':'⚡ OXIDE','join':'Подписаться на канал','verify':'Проверить','subscription':'Сначала подпишитесь на канал, затем нажмите «Проверить».','not_joined':'Вы ещё не подписались на канал.','verified':'Подписка подтверждена!','soon':'Этот раздел готовится.'},
+'ar':{'welcome':'مرحباً بك في GAME PULSE! اختر لغتك.','home':'🎮 GAME PULSE\nاختر الخدمة:','oxide':'⚡ OXIDE','join':'الاشتراك في القناة','verify':'تحقق','subscription':'اشترك في القناة أولاً، ثم اضغط تحقق.','not_joined':'لم تشترك في القناة المطلوبة بعد.','verified':'تم التحقق من الاشتراك!','soon':'هذا القسم قيد التجهيز.'},
+'tr':{'welcome':"GAME PULSE'a hoş geldiniz! Dilinizi seçin.",'home':'🎮 GAME PULSE\nBir hizmet seçin:','oxide':'⚡ OXIDE','join':'Kanala katıl','verify':'Doğrula','subscription':'Önce kanalımıza katılın, sonra Doğrula’ya basın.','not_joined':'Gerekli kanala henüz katılmadınız.','verified':'Abonelik doğrulandı!','soon':'Bu bölüm hazırlanıyor.'}}
+def t(lang,key): return TEXT.get(lang,TEXT['en']).get(key,TEXT['en'].get(key,key))

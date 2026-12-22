@@ -332,21 +332,19 @@ async function readOxideRange(env, uploadId, offset, length) {
  }
  return output;
 }
-async function getYotoDownloadLink(job,env) {
- const saved=await env.DB.prepare("SELECT url FROM oxide_yoto_links WHERE upload_id=?").bind(job.upload_id).first();
+async function getYotoDownloadLink(job,env,userId) {
+ await ensureYotoTables(env);
+ await env.DB.prepare("CREATE TABLE IF NOT EXISTS oxide_user_yoto_links (upload_id TEXT NOT NULL, user_id INTEGER NOT NULL, url TEXT NOT NULL, yoto_upload_id TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(upload_id,user_id))").run();
+ const saved=await env.DB.prepare("SELECT url FROM oxide_user_yoto_links WHERE upload_id=? AND user_id=?").bind(job.upload_id,userId).first();
  if(saved?.url)return saved.url;
- const apiKey=env.YOTO_API_KEY||env.YOTO_ACCOUNT_KEY;
- if(!apiKey)throw new Error("Project Yoto API key is missing (YOTO_API_KEY)");
- let botId=env.YOTO_BOT_ID;
- if(!botId){
-  const listed=await yotoListBots(env,apiKey), bots=Array.isArray(listed.bots)?listed.bots:[];
-  if(bots.length!==1)throw new Error("Set YOTO_BOT_ID to the project storage bot ID in Worker variables");
-  botId=String(bots[0].bot_id);
- }
+ const account=await yotoAccount(env,userId);
+ if(!account?.encrypted_key||!account.bot_id)throw new Error("This channel owner has not completed Yoto setup");
+ const apiKey=await decryptYotoKey(env,account.encrypted_key);
+ const botId=String(account.bot_id);
  const source={readPart:(_part,offset,length)=>readOxideRange(env,job.upload_id,offset,length)};
  const material=await yotoUploadAndPublish(env,{botId,filename:job.filename,size:job.file_size,source,type:"document",name:"OXIDE "+job.version,caption:"OXIDE Survival Island "+job.version,apiKey});
  if(!material?.url||!/^https:\/\//i.test(material.url))throw new Error("Yoto did not return a valid download URL");
- await env.DB.prepare("INSERT OR REPLACE INTO oxide_yoto_links(upload_id,url,yoto_upload_id) VALUES(?,?,?)").bind(job.upload_id,material.url,material.upload_id||null).run();
+ await env.DB.prepare("INSERT OR REPLACE INTO oxide_user_yoto_links(upload_id,user_id,url,yoto_upload_id) VALUES(?,?,?,?)").bind(job.upload_id,userId,material.url,material.upload_id||null).run();
  return material.url;
 }
 async function processOxideUpload(uploadId,env,origin){
@@ -358,12 +356,12 @@ async function processOxideUpload(uploadId,env,origin){
   await env.DB.prepare("UPDATE oxide_uploads SET status='complete' WHERE upload_id=?").bind(uploadId).run();
   console.log("OXIDE upload has no registered channels",uploadId); return;
  }
- const link=await getYotoDownloadLink(job,env);
  let published=0;
  for(const channel of channels.results||[]){
   await env.DB.prepare("INSERT OR IGNORE INTO oxide_channel_deliveries(upload_id,user_id,channel_id,status) VALUES(?,?,?,'pending')").bind(uploadId,channel.user_id,channel.id).run();
   const prior=await env.DB.prepare("SELECT status FROM oxide_channel_deliveries WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,channel.user_id,channel.id).first();
   if(prior?.status==="published")continue;
+  const link=await getYotoDownloadLink(job,env,channel.user_id);
   const post=buildOxidePost(job.version,job.notes,link,channel.extra_text,channel.post_template);
   let result;
   if(channel.image_file_id&&post.length<=1024)result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:channel.image_file_id,caption:post,parse_mode:"HTML"});

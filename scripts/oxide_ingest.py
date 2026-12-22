@@ -5,6 +5,8 @@ import json
 import os
 import sys
 import time
+import tempfile
+import zipfile
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -34,7 +36,7 @@ def retry_request(*args, attempts=5, **kwargs):
 
 def main():
     parser = argparse.ArgumentParser(description="Send a verified OXIDE update archive to GAME PULSE.")
-    parser.add_argument("file", type=Path, help="ZIP archive containing the exported OXIDE split APK files")
+    parser.add_argument("file", type=Path, help="ZIP archive or folder containing the exported OXIDE split APK files")
     parser.add_argument("--version", required=True, help="Game version, e.g. 1.25.12131b")
     parser.add_argument("--notes", default="", help="Release notes text")
     parser.add_argument("--notes-file", type=Path, help="Read release notes from a UTF-8 text file")
@@ -44,15 +46,28 @@ def main():
     secret = os.environ.get("OXIDE_INGEST_SECRET", "")
     if not args.base_url or not secret:
         parser.error("Set GAME_PULSE_URL and OXIDE_INGEST_SECRET in the environment.")
-    if not args.file.is_file():
-        parser.error(f"File does not exist: {args.file}")
-    size = args.file.stat().st_size
+    archive_path = args.file
+    temporary_archive = None
+    if args.file.is_dir():
+        apks = sorted(p for p in args.file.rglob("*.apk") if p.is_file())
+        if not apks:
+            parser.error(f"No APK split files found in: {args.file}")
+        temp = tempfile.NamedTemporaryFile(prefix="oxide-", suffix=".zip", delete=False)
+        temporary_archive = Path(temp.name)
+        temp.close()
+        with zipfile.ZipFile(temporary_archive, "w", compression=zipfile.ZIP_STORED) as archive:
+            for apk in apks:
+                archive.write(apk, apk.name)
+        archive_path = temporary_archive
+    elif not args.file.is_file():
+        parser.error(f"File or directory does not exist: {args.file}")
+    size = archive_path.stat().st_size
     if size < 1 or size > 2_000_000_000:
         parser.error("Package size must be between 1 byte and 2,000,000,000 bytes.")
 
     notes = args.notes_file.read_text(encoding="utf-8") if args.notes_file else args.notes
     payload = json.dumps({
-        "filename": args.file.name,
+        "filename": ("OXIDE-" + args.version + ".zip") if args.file.is_dir() else args.file.name,
         "size": size,
         "version": args.version,
         "notes": notes[:3000],
@@ -67,7 +82,7 @@ def main():
     parts = int(plan["parts"])
     print(f"Upload started: {upload_id} ({parts} parts)")
 
-    with args.file.open("rb") as handle:
+    with archive_path.open("rb") as handle:
         for part in range(parts):
             chunk = handle.read(part_size)
             if not chunk:
@@ -101,6 +116,8 @@ def main():
     if not result.get("ok"):
         raise RuntimeError(f"Could not queue OXIDE delivery: {result}")
     print(f"GAME PULSE accepted OXIDE {args.version}; status: {result.get('status')}")
+    if temporary_archive:
+        temporary_archive.unlink(missing_ok=True)
 
 
 if __name__ == "__main__":

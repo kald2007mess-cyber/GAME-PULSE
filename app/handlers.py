@@ -4,7 +4,11 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
 from aiogram.types import Message, CallbackQuery
 from app.i18n import LANGUAGES, t
-from app.keyboards import language_keyboard, home_keyboard, subscription_keyboard, channel_menu_keyboard, channel_settings_keyboard
+from app.keyboards import (
+    language_keyboard, home_keyboard, subscription_keyboard,
+    channel_menu_keyboard, channel_settings_keyboard, confirm_delete_keyboard,
+)
+from app.services.oxide import build_oxide_post
 
 router = Router()
 
@@ -49,6 +53,12 @@ async def set_language(callback: CallbackQuery, db, config):
         await callback.message.edit_text(t(lang, "home"), reply_markup=home_keyboard(lang))
     await callback.answer()
 
+@router.callback_query(F.data == "menu:language")
+async def change_language(callback: CallbackQuery, db):
+    lang = await db.get_language(callback.from_user.id) or "en"
+    await callback.message.edit_text(t(lang, "language_prompt"), reply_markup=language_keyboard(back=True))
+    await callback.answer()
+
 @router.callback_query(F.data == "sub:verify")
 async def verify(callback: CallbackQuery, db, config):
     lang = await db.get_language(callback.from_user.id) or "en"
@@ -70,7 +80,7 @@ async def oxide_menu(callback: CallbackQuery, db):
     lang = await db.get_language(callback.from_user.id) or "en"
     channels = await db.list_channels(callback.from_user.id)
     await callback.message.edit_text(
-        "⚡ OXIDE — Channel management\n\nAdd the bot to your Telegram channel as an administrator with permission to post messages, then add the channel here.",
+        "⚡ OXIDE — Channel management\\n\\nAdd the bot to your Telegram channel as an administrator with permission to post messages, then add the channel here.",
         reply_markup=channel_menu_keyboard(channels, lang)
     )
     await callback.answer()
@@ -102,9 +112,10 @@ async def add_channel_finish(message: Message, db, state: FSMContext):
         await db.add_channel(message.from_user.id, str(chat.id), chat.title or str(chat.id), chat.username)
         await state.clear()
         await message.answer(f"✅ Channel added and permissions checked: {chat.title}")
-        await message.answer("Open OXIDE again to manage its channels.", reply_markup=home_keyboard(await db.get_language(message.from_user.id) or "en"))
-    except Exception:
-        await message.answer("❌ I could not access this channel. Check its username and make sure the bot is an administrator.")
+        lang = await db.get_language(message.from_user.id) or "en"
+        await message.answer(t(lang, "home"), reply_markup=home_keyboard(lang))
+    except Exception as exc:
+        await message.answer(f"❌ I could not access this channel ({type(exc).__name__}). Check its username and make sure the bot is an administrator.")
 
 @router.callback_query(F.data.startswith("channel:open:"))
 async def open_channel(callback: CallbackQuery, db):
@@ -113,9 +124,10 @@ async def open_channel(callback: CallbackQuery, db):
     if not channel:
         await callback.answer("Channel not found", show_alert=True)
         return
+    lang = await db.get_language(callback.from_user.id) or "en"
     await callback.message.edit_text(
-        f"📢 {channel[1]}\n\nExtra text: {channel[4] or 'Not set'}\nCustom image: {'Yes' if channel[5] else 'No'}",
-        reply_markup=channel_settings_keyboard(channel_id)
+        f"📢 {channel[1]}\\nID: {channel[3]}\\n\\nExtra text: {channel[4] or 'Not set'}\\nCustom image: {'Yes' if channel[5] else 'No'}",
+        reply_markup=channel_settings_keyboard(channel_id, lang)
     )
     await callback.answer()
 
@@ -151,7 +163,8 @@ async def save_extra_text(message: Message, db, state: FSMContext):
     channel_id = data["channel_id"]
     await db.set_extra_text(message.from_user.id, channel_id, message.text or message.caption or "")
     await state.clear()
-    await message.answer("✅ Extra text saved for this channel.", reply_markup=channel_settings_keyboard(channel_id))
+    lang = await db.get_language(message.from_user.id) or "en"
+    await message.answer("✅ Extra text saved for this channel.", reply_markup=channel_settings_keyboard(channel_id, lang))
 
 @router.message(ChannelSetup.waiting_image, F.photo)
 async def save_channel_image(message: Message, db, state: FSMContext):
@@ -159,7 +172,8 @@ async def save_channel_image(message: Message, db, state: FSMContext):
     channel_id = data["channel_id"]
     await db.set_image(message.from_user.id, channel_id, message.photo[-1].file_id)
     await state.clear()
-    await message.answer("✅ Image saved for this channel.", reply_markup=channel_settings_keyboard(channel_id))
+    lang = await db.get_language(message.from_user.id) or "en"
+    await message.answer("✅ Image saved for this channel.", reply_markup=channel_settings_keyboard(channel_id, lang))
 
 @router.message(ChannelSetup.waiting_image)
 async def image_required(message: Message, state: FSMContext):
@@ -176,11 +190,13 @@ async def preview_post(callback: CallbackQuery, db):
     if not channel:
         await callback.answer("Channel not found", show_alert=True)
         return
-    text = "⚡ New Beta for Oxide: Survival Island!\n\n⚙️ VERSION | [version]\n\n✨ What's new.\n\n[Update notes]\n\n" + (channel[4] or "")
+    post = build_oxide_post(version="Pending", notes=["Update notes will appear here when a verified source is connected."], extra_text=channel[4] or "")
     if channel[5]:
-        await callback.message.answer_photo(channel[5], caption=text[:1024])
+        await callback.message.answer_photo(channel[5], caption=post[:1024])
+        if len(post) > 1024:
+            await callback.message.answer(post[1024:])
     else:
-        await callback.message.answer(text)
+        await callback.message.answer(post)
     await callback.answer()
 
 @router.callback_query(F.data.startswith("setting:reset:"))
@@ -191,16 +207,29 @@ async def reset_settings(callback: CallbackQuery, db):
         return
     await db.set_extra_text(callback.from_user.id, channel_id, "")
     await db.set_image(callback.from_user.id, channel_id, None)
+    lang = await db.get_language(callback.from_user.id) or "en"
     await callback.answer("Default template restored")
-    await callback.message.answer("♻️ Channel customization restored to the default template.")
+    await callback.message.answer("♻️ Channel customization restored to the default template.", reply_markup=channel_settings_keyboard(channel_id, lang))
 
-@router.callback_query(F.data.startswith("channel:delete:"))
-async def delete_channel(callback: CallbackQuery, db):
+@router.callback_query(F.data.startswith("channel:delete:confirm:"))
+async def delete_channel_confirm(callback: CallbackQuery, db):
     channel_id = int(callback.data.rsplit(":", 1)[1])
     await db.remove_channel(callback.from_user.id, channel_id)
-    await callback.answer("Channel removed")
     channels = await db.list_channels(callback.from_user.id)
-    await callback.message.edit_text("⚡ OXIDE — Channel management", reply_markup=channel_menu_keyboard(channels, await db.get_language(callback.from_user.id) or "en"))
+    lang = await db.get_language(callback.from_user.id) or "en"
+    await callback.answer(t(lang, "deleted"))
+    await callback.message.edit_text("⚡ OXIDE — Channel management", reply_markup=channel_menu_keyboard(channels, lang))
+
+@router.callback_query(F.data.startswith("channel:delete:"))
+async def delete_channel_prompt(callback: CallbackQuery, db):
+    channel_id = int(callback.data.rsplit(":", 1)[1])
+    channel = await db.get_channel(callback.from_user.id, channel_id)
+    if not channel:
+        await callback.answer("Channel not found", show_alert=True)
+        return
+    lang = await db.get_language(callback.from_user.id) or "en"
+    await callback.message.edit_text(t(lang, "delete_prompt"), reply_markup=confirm_delete_keyboard(channel_id, lang))
+    await callback.answer()
 
 @router.message(F.text == "/cancel")
 async def cancel_any(message: Message, state: FSMContext):

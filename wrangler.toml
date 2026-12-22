@@ -6,3 +6,17 @@ compatibility_date = "2026-12-22"
 binding = "DB"
 database_name = "game-pulse-db"
 database_id = "bffe3c88-7ea2-49df-b45d-d76baacf86e0"
+
+[[r2_buckets]]
+binding = "OXIDE_FILES"
+bucket_name = "game-pulse-oxide-files"
+
+[[queues.producers]]
+binding = "OXIDE_UPLOAD_QUEUE"
+queue = "game-pulse-oxide-upload"
+
+[[queues.consumers]]
+queue = "game-pulse-oxide-upload"
+max_batch_size = 1
+max_batch_timeout = 5
+max_retries = 5

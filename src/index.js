@@ -266,6 +266,9 @@ async function processOxideUpload(uploadId,env,targetUserId){
  const accounts=targetUserId
   ? await env.DB.prepare("SELECT user_id,encrypted_key,bot_id FROM yoto_accounts WHERE bot_id IS NOT NULL AND user_id=?").bind(targetUserId).all()
   : await env.DB.prepare("SELECT user_id,encrypted_key,bot_id FROM yoto_accounts WHERE bot_id IS NOT NULL AND EXISTS (SELECT 1 FROM channels WHERE channels.user_id=yoto_accounts.user_id)").all();
+ if(targetUserId&&!(accounts.results||[]).length){
+  await env.DB.prepare("UPDATE oxide_deliveries SET status='failed',error='Yoto storage bot is not selected' WHERE upload_id=? AND user_id=?").bind(uploadId,targetUserId).run();
+ }
  for(const account of accounts.results||[]){
   await env.DB.prepare("INSERT OR IGNORE INTO oxide_deliveries(upload_id,user_id,status) VALUES(?,?,'pending')").bind(uploadId,account.user_id).run();
   let delivery=await env.DB.prepare("SELECT * FROM oxide_deliveries WHERE upload_id=? AND user_id=?").bind(uploadId,account.user_id).first();
@@ -280,6 +283,7 @@ async function processOxideUpload(uploadId,env,targetUserId){
     await env.DB.prepare("UPDATE oxide_deliveries SET status='uploaded',material_url=?,error=NULL WHERE upload_id=? AND user_id=?").bind(materialUrl,uploadId,account.user_id).run();
    }
    const channels=await env.DB.prepare("SELECT * FROM channels WHERE user_id=?").bind(account.user_id).all();
+   if(!(channels.results||[]).length)throw new Error("No Telegram channels are registered for this user");
    for(const channel of channels.results||[]){
     await env.DB.prepare("INSERT OR IGNORE INTO oxide_channel_deliveries(upload_id,user_id,channel_id,status) VALUES(?,?,?,'pending')").bind(uploadId,account.user_id,channel.id).run();
     const sent=await env.DB.prepare("SELECT status FROM oxide_channel_deliveries WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,account.user_id,channel.id).first();

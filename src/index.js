@@ -305,6 +305,7 @@ async queue(batch,env){
     await ensureIngestTables(env);
     const accounts=await env.DB.prepare("SELECT user_id FROM yoto_accounts WHERE bot_id IS NOT NULL AND EXISTS (SELECT 1 FROM channels WHERE channels.user_id=yoto_accounts.user_id)").all();
     const targets=(accounts.results||[]).map(row=>({body:{uploadId,userId:row.user_id}}));
+    for(const row of accounts.results||[])await env.DB.prepare("INSERT OR IGNORE INTO oxide_deliveries(upload_id,user_id,status) VALUES(?,?,'pending')").bind(uploadId,row.user_id).run();
     for(let i=0;i<targets.length;i+=100)await env.OXIDE_UPLOAD_QUEUE.sendBatch(targets.slice(i,i+100));
     if(!targets.length)await env.DB.prepare("UPDATE oxide_uploads SET status='complete' WHERE upload_id=?").bind(uploadId).run();
    }

@@ -1,0 +1,1 @@
+"""GAME PULSE application package."""

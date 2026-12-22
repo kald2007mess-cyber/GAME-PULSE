@@ -34,12 +34,16 @@ async function yotoAccount(env,id) {
 }
 async function yotoUserMenu(env,chat,id) {
   const row=await yotoAccount(env,id);
+  await ensureIngestTables(env);
+  const failed=await env.DB.prepare("SELECT d.upload_id,o.version FROM oxide_deliveries d JOIN oxide_uploads o ON o.upload_id=d.upload_id WHERE d.user_id=? AND d.status='failed' ORDER BY o.created_at DESC LIMIT 1").bind(id).first();
   const label=row?.bot_id ? "🗃 Storage selected: "+row.bot_id : "🗃 Select storage bot";
-  return send(env,chat,"🔗 Connect your own Yoto Files account. Your API key is encrypted before it is saved.",inline([
+  const rows=[
     [{text:row?"✅ Yoto connected":"🔑 Connect Yoto account",callback_data:"yoto:user_connect"}],
-    [{text:label,callback_data:"yoto:user_bots"}],
-    [{text:"⬅️ Back",callback_data:"menu:home"}]
-  ]));
+    [{text:label,callback_data:"yoto:user_bots"}]
+  ];
+  if(failed&&row?.bot_id)rows.push([{text:"🔁 Retry OXIDE "+failed.version,callback_data:"yoto:user_retry:"+failed.upload_id}]);
+  rows.push([{text:"⬅️ Back",callback_data:"menu:home"}]);
+  return send(env,chat,"🔗 Connect your own Yoto Files account. Your API key is encrypted before it is saved.",inline(rows));
 }
 async function yotoUserBots(env,chat,id) {
   const row=await yotoAccount(env,id);
@@ -102,6 +106,17 @@ async function processUpdate(update,env){
   return send(env,chat,"Send your Yoto User API key (starts with yfa_). It will be validated and stored encrypted. Send /cancel to stop.");
  }
  if(data==="yoto:user_bots")return yotoUserBots(env,chat,id);
+ if(data.startsWith("yoto:user_retry:")){
+  const uploadId=data.split(":")[2],account=await yotoAccount(env,id);
+  if(!account?.bot_id)return send(env,chat,"Connect Yoto and select a storage bot before retrying.");
+  const delivery=await env.DB.prepare("SELECT status FROM oxide_deliveries WHERE upload_id=? AND user_id=?").bind(uploadId,id).first();
+  if(!delivery||delivery.status==="published")return send(env,chat,"There is no failed delivery to retry.");
+  const job=await env.DB.prepare("SELECT status FROM oxide_uploads WHERE upload_id=?").bind(uploadId).first();
+  if(!job||!env.OXIDE_FILES||!env.OXIDE_UPLOAD_QUEUE)return send(env,chat,"The staged update is no longer available for retry.");
+  await env.DB.prepare("UPDATE oxide_deliveries SET status='pending',error=NULL WHERE upload_id=? AND user_id=?").bind(uploadId,id).run();
+  await env.OXIDE_UPLOAD_QUEUE.send({uploadId,userId:id});
+  return send(env,chat,"🔁 OXIDE delivery retry queued. I will notify you when it finishes.");
+ }
  if(data.startsWith("yoto:user_select:")){
   const botId=data.split(":")[2];
   const row=await yotoAccount(env,id);

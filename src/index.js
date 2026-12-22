@@ -80,7 +80,7 @@ async function adminPanel(env, chat) {
   "👥 المستخدمون: " + (users?.total ?? 0),
   "📢 القنوات المسجلة: " + (channels?.total ?? 0),
   "",
-  "إدارة Yoto متاحة للمدير فقط."
+  "Each user connects their own Yoto account from the bot home menu."
  ].join("\\n");
  return send(env, chat, body, adminKeyboard());
 }
@@ -96,7 +96,11 @@ async function processUpdate(update,env){
   return adminPanel(env,chat);
  }
  if(data==="yoto:user_home")return yotoUserMenu(env,chat,id);
- if(data==="yoto:user_connect"){await env.DB.prepare("UPDATE users SET state='yoto_key',state_data=NULL WHERE user_id=?").bind(id).run();return send(env,chat,"Send your Yoto User API key (starts with yfa_). It will be validated and stored encrypted. Send /cancel to stop.");}
+ if(data==="yoto:user_connect"){
+  if(String(chat)!==String(id))return send(env,chat,"Open a private chat with @GAMEPULSE_VIPBOT, then connect Yoto there.");
+  await env.DB.prepare("UPDATE users SET state='yoto_key',state_data=NULL WHERE user_id=?").bind(id).run();
+  return send(env,chat,"Send your Yoto User API key (starts with yfa_). It will be validated and stored encrypted. Send /cancel to stop.");
+ }
  if(data==="yoto:user_bots")return yotoUserBots(env,chat,id);
  if(data.startsWith("yoto:user_select:")){
   const botId=data.split(":")[2];
@@ -193,30 +197,32 @@ async function handleIngest(request,env,url){
   if(!job)return json({ok:false,error:"upload_not_found"},404);
   if(job.status==="complete"||job.status==="queued")return json({ok:true,status:job.status});
   for(let i=0;i<job.parts;i++){if(!await env.OXIDE_FILES.head("oxide/"+uploadId+"/"+i))return json({ok:false,error:"missing_part",part:i},409);}
-  await env.DB.prepare("UPDATE oxide_uploads SET status='queued' WHERE upload_id=?").bind(uploadId).run();
   await env.OXIDE_UPLOAD_QUEUE.send({uploadId});
+  await env.DB.prepare("UPDATE oxide_uploads SET status='queued' WHERE upload_id=?").bind(uploadId).run();
   return json({ok:true,status:"queued"});
  }
  return json({ok:false,error:"not_found"},404);
 }
 function buildOxidePost(version,notes,link,extra){
- const body=[
+ const header=[
  "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
  "⚡ New Beta for Oxide: Survival Island!",
  "",
  "⚙️ VERSION | "+version,
  "",
- "✨What's new.",
- notes||"New update available.",
+ "✨What's new."
+ ].join("\n");
+ const footer=[
  "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
  "ANDROID",
  link,
  "━━━━━━━━━━━━━━━",
  "BETA PC",
  "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
- ];
- if(extra)body.push("",extra);
- return body.join("\n").slice(0,4096);
+ ].join("\n");
+ const suffix=extra?"\n\n"+String(extra).slice(0,500):"";
+ const available=Math.max(0,4096-header.length-footer.length-suffix.length-2);
+ return header+"\n"+String(notes||"New update available.").slice(0,available)+"\n"+footer+suffix;
 }
 async function processOxideUpload(uploadId,env){
  await ensureIngestTables(env);

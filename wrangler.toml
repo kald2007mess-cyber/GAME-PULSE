@@ -9,7 +9,7 @@ database_id = "bffe3c88-7ea2-49df-b45d-d76baacf86e0"
 
 [[r2_buckets]]
 binding = "OXIDE_FILES"
-bucket_name = "game-pulse-oxide-files"
+bucket_name = "game-pulse-oxide-file"
 
 [[queues.producers]]
 binding = "OXIDE_UPLOAD_QUEUE"

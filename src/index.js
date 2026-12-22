@@ -144,7 +144,8 @@ async function processUpdate(update,env){
  if(text==="/cancel"){await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();return send(env,chat,"Cancelled.");}
  if(u.state==="yoto_key"){
   if(msg.chat.type!=="private")return send(env,chat,"For security, connect Yoto only in a private chat with this bot.");
-  if(!text.startsWith("yfa_"))return send(env,chat,"❌ This does not look like a Yoto User API key. It should start with yfa_. Send again or /cancel.");
+  await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:msg.message_id}).catch(()=>null);
+  if(!text.startsWith("yfa_"))return send(env,chat,"❌ This does not look like a Yoto User API key. The submitted message was removed when Telegram allowed it. Send a valid key again or /cancel.");
   try{
    if(!env.YOTO_ENCRYPTION_KEY)throw new Error("The bot administrator has not configured encrypted credential storage yet.");
    await yotoGetMe(env,text);

@@ -8,7 +8,7 @@ LANGUAGES = {
 TEXT = {
     "en": {
         "welcome": "Welcome to GAME PULSE! Choose your language.",
-        "home": "🎮 GAME PULSE\\nChoose a service:",
+        "home": "🎮 GAME PULSE\nChoose a service:",
         "oxide": "⚡ OXIDE",
         "join": "Join channel",
         "verify": "Verify",
@@ -31,7 +31,7 @@ TEXT = {
     },
     "ru": {
         "welcome": "Добро пожаловать в GAME PULSE! Выберите язык.",
-        "home": "🎮 GAME PULSE\\nВыберите сервис:",
+        "home": "🎮 GAME PULSE\nВыберите сервис:",
         "oxide": "⚡ OXIDE",
         "join": "Подписаться на канал",
         "verify": "Проверить",
@@ -54,7 +54,7 @@ TEXT = {
     },
     "ar": {
         "welcome": "مرحباً بك في GAME PULSE! اختر لغتك.",
-        "home": "🎮 GAME PULSE\\nاختر الخدمة:",
+        "home": "🎮 GAME PULSE\nاختر الخدمة:",
         "oxide": "⚡ OXIDE",
         "join": "الاشتراك في القناة",
         "verify": "تحقق",
@@ -77,7 +77,7 @@ TEXT = {
     },
     "tr": {
         "welcome": "GAME PULSE'a hoş geldiniz! Dilinizi seçin.",
-        "home": "🎮 GAME PULSE\\nBir hizmet seçin:",
+        "home": "🎮 GAME PULSE\nBir hizmet seçin:",
         "oxide": "⚡ OXIDE",
         "join": "Kanala katıl",
         "verify": "Doğrula",

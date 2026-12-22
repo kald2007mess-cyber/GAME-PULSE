@@ -375,7 +375,7 @@ async function processOxideUpload(uploadId,env,origin){
   await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.user_id,text:"✅ OXIDE "+job.version+" Yoto download link was published to "+(channel.title||"your channel")+"."}).catch(()=>null);
  }
  await env.DB.prepare("UPDATE oxide_uploads SET status='complete' WHERE upload_id=?").bind(uploadId).run();
- console.log("OXIDE Yoto distribution finished",uploadId,{published,yotoLink:link});
+ console.log("OXIDE Yoto distribution finished",uploadId,{published,perUserYoto:true});
 }
 
 export default {async fetch(request,env){

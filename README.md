@@ -26,7 +26,7 @@ Yoto account controls are now connected to the administrator menu in the Telegra
 - API wrapper: `src/yoto.js`
 - Admin menu: `/admin` → Yoto Files, or `/yoto`.
 - HTTP Range source adapter: `src/yoto-source.js`
-- Configure the Cloudflare secret `YOTO_ACCOUNT_KEY` only when preparing the integration environment.
+- Each user connects their own Yoto User API key in a private chat with the bot. The key is validated and encrypted at rest using the Cloudflare secret `YOTO_ENCRYPTION_KEY`.
 - Never put API keys in source code, commits, Telegram messages, or logs.
 - Do not enable Yoto's `withdraw` permission; withdrawals are outside this project.
 
@@ -65,7 +65,7 @@ The Worker expects these bindings / variables where applicable:
 - D1 binding: `DB` -> `game-pulse-db`
 - Secret: `BOT_TOKEN`
 - Secret: `WEBHOOK_SECRET`
-- Secret: `YOTO_ACCOUNT_KEY` (later integration stage)
+- Secret: `YOTO_ENCRYPTION_KEY` (required before users can connect their Yoto accounts)
 - Variable: `ADMIN_ID`
 
 Never commit real tokens, session files, or secrets.
@@ -73,3 +73,13 @@ Never commit real tokens, session files, or secrets.
 ## Deployment
 
 Deploy the Worker with Wrangler from the repository root after reviewing the configured D1 binding and required secrets.
+
+
+## User Yoto setup
+
+1. A user opens the bot in a private chat and selects **Yoto Files account**.
+2. The user sends their own Yoto User API key (prefix `yfa_`). The Worker validates it with Yoto, encrypts it using AES-GCM, and stores only the encrypted value in D1.
+3. The user selects one of the storage bots returned by their own Yoto account.
+4. The selected storage bot is saved against that Telegram user ID and will be the destination for that user's future OXIDE package.
+
+Set a strong random Cloudflare Worker secret named `YOTO_ENCRYPTION_KEY` before enabling this flow. Never request or paste users' keys into public chats. If the secret is lost, stored credentials cannot be decrypted and users must reconnect.

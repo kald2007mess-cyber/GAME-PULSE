@@ -308,6 +308,7 @@ async function processOxideUpload(uploadId,env,origin){
 
 export default {async fetch(request,env){
  const url=new URL(request.url);
+ if(request.method==="GET"&&url.pathname==="/health")return json({ok:true,mode:"central-r2",r2_bound:!!env.OXIDE_FILES,queue_bound:!!env.OXIDE_UPLOAD_QUEUE,d1_bound:!!env.DB});
  if(request.method==="GET"&&url.pathname.startsWith("/download/"))return handleDownload(request,env,url);
  if(url.pathname.startsWith("/ingest/"))return handleIngest(request,env,url);
  if(request.method==="GET"&&url.pathname==="/setup"){

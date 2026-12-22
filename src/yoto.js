@@ -3,9 +3,10 @@ const RETRYABLE_STATUS = new Set([408, 429, 502, 503, 504]);
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function request(env, path, options = {}) {
-  if (!env.YOTO_ACCOUNT_KEY) {
-    throw new Error("YOTO_ACCOUNT_KEY is not configured");
+async function request(env, path, options = {}, apiKey) {
+  const credential = apiKey || env.YOTO_ACCOUNT_KEY;
+  if (!credential) {
+    throw new Error("A Yoto User API key is not configured");
   }
 
   const maxAttempts = options.retries ?? 5;
@@ -14,7 +15,7 @@ async function request(env, path, options = {}) {
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     try {
       const headers = new Headers(options.headers || {});
-      headers.set("Authorization", "Bearer " + env.YOTO_ACCOUNT_KEY);
+      headers.set("Authorization", "Bearer " + credential);
 
       if (options.json !== undefined) {
         headers.set("Content-Type", "application/json");
@@ -57,16 +58,16 @@ async function request(env, path, options = {}) {
   throw lastError || new Error("Yoto request failed");
 }
 
-export function yotoGetMe(env) {
-  return request(env, "/me");
+export function yotoGetMe(env, apiKey) {
+  return request(env, "/me", {}, apiKey);
 }
 
 export function yotoGetBalance(env) {
   return request(env, "/balance");
 }
 
-export function yotoListBots(env) {
-  return request(env, "/bots");
+export function yotoListBots(env, apiKey) {
+  return request(env, "/bots", {}, apiKey);
 }
 
 export function yotoCreateBot(env, token) {

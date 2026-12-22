@@ -6,7 +6,7 @@ Do this once before enabling the phone-side uploader.
 
 In the Cloudflare dashboard:
 1. Open **R2 Object Storage**.
-2. Create a bucket named exactly `game-pulse-oxide-files`.
+2. Create a bucket named exactly `game-pulse-oxide-file` (singular, matching the existing bucket).
 
 The Worker binding name in `wrangler.toml` is `OXIDE_FILES`.
 

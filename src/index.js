@@ -335,6 +335,7 @@ const INGEST_PART_BYTES = 8 * 1024 * 1024;
 async function ensureIngestTables(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS oxide_uploads (upload_id TEXT PRIMARY KEY, filename TEXT NOT NULL, file_size INTEGER NOT NULL, version TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', part_size INTEGER NOT NULL, parts INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'receiving', download_token TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
   try { await env.DB.prepare("ALTER TABLE oxide_uploads ADD COLUMN download_token TEXT").run(); } catch {}
+  try { await env.DB.prepare("ALTER TABLE oxide_uploads ADD COLUMN last_error TEXT").run(); } catch {}
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS oxide_channel_deliveries (upload_id TEXT NOT NULL, user_id INTEGER NOT NULL, channel_id INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', PRIMARY KEY(upload_id,user_id,channel_id))").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS oxide_yoto_links (upload_id TEXT PRIMARY KEY, url TEXT NOT NULL, yoto_upload_id TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
 }
@@ -381,6 +382,17 @@ async function handleIngest(request,env,url){
   try { await env.OXIDE_UPLOAD_QUEUE.send({uploadId,origin:url.origin}); }
   catch(error) { await env.DB.prepare("UPDATE oxide_uploads SET status='receiving' WHERE upload_id=?").bind(uploadId).run(); throw error; }
   return json({ok:true,status:"queued"});
+ }
+ const retryMatch=url.pathname.match(/^\\/ingest\\/([0-9a-f-]{36})\\/retry$/);
+ if(request.method==="POST"&&retryMatch){
+  const uploadId=retryMatch[1];
+  const job=await env.DB.prepare("SELECT * FROM oxide_uploads WHERE upload_id=?").bind(uploadId).first();
+  if(!job)return json({ok:false,error:"upload_not_found"},404);
+  if(!["queued","failed","processing"].includes(job.status))return json({ok:false,error:"upload_not_retryable",status:job.status},409);
+  for(let i=0;i<job.parts;i++){if(!await env.OXIDE_FILES.head("oxide/"+uploadId+"/"+i))return json({ok:false,error:"missing_part",part:i},409);}
+  await env.DB.prepare("UPDATE oxide_uploads SET status='queued',last_error=NULL WHERE upload_id=?").bind(uploadId).run();
+  await env.OXIDE_UPLOAD_QUEUE.send({uploadId,origin:url.origin});
+  return json({ok:true,status:"queued",upload_id:uploadId});
  }
  return json({ok:false,error:"not_found"},404);
 }
@@ -471,6 +483,8 @@ async function processOxideUpload(uploadId,env,origin){
  await ensureIngestTables(env);
  const job=await env.DB.prepare("SELECT * FROM oxide_uploads WHERE upload_id=?").bind(uploadId).first();
  if(!job)throw new Error("Upload job not found");
+ if(job.status==="complete")return;
+ await env.DB.prepare("UPDATE oxide_uploads SET status='processing',last_error=NULL WHERE upload_id=?").bind(uploadId).run();
  if(!env.ADMIN_ID)throw new Error("ADMIN_ID is required for the central Yoto account");
  const centralYotoUserId=Number(env.ADMIN_ID);
  if(!Number.isSafeInteger(centralYotoUserId)||centralYotoUserId<=0)throw new Error("ADMIN_ID is invalid");
@@ -522,10 +536,25 @@ export default {async fetch(request,env){
 },
 async queue(batch,env){
  for(const message of batch.messages){
+  const {uploadId}=message.body||{};
   try{
-   const {uploadId}=message.body||{};
    if(!uploadId)throw new Error("Queue message has no uploadId");
    await processOxideUpload(uploadId,env,message.body?.origin||"https://game-pulse.kald2007mess.workers.dev");
-  }catch(error){console.error("central OXIDE distribution failed",error);message.retry();}
+  }catch(error){
+   const detail=String(error?.stack||error?.message||error).slice(0,3000);
+   console.error("central OXIDE distribution failed",uploadId,detail);
+   if(uploadId){
+    try{await ensureIngestTables(env);await env.DB.prepare("UPDATE oxide_uploads SET last_error=? WHERE upload_id=?").bind(detail,uploadId).run();}
+    catch(dbError){console.error("Could not save OXIDE processing error",String(dbError?.message||dbError));}
+   }
+   const attempts=Number(message.attempts||1);
+   if(attempts>=5){
+    if(uploadId){try{await env.DB.prepare("UPDATE oxide_uploads SET status='failed' WHERE upload_id=?").bind(uploadId).run();}catch{}}
+    console.error("OXIDE job exhausted queue retries",uploadId,"attempts",attempts);
+   }else{
+    if(uploadId){try{await env.DB.prepare("UPDATE oxide_uploads SET status='queued' WHERE upload_id=?").bind(uploadId).run();}catch{}}
+    message.retry();
+   }
+  }
  }
 }};

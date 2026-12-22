@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS oxide_uploads (
   part_size INTEGER NOT NULL,
   parts INTEGER NOT NULL,
   status TEXT NOT NULL DEFAULT 'receiving',
+  download_token TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS oxide_deliveries (

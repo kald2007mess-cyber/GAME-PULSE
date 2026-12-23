@@ -469,9 +469,11 @@ async function processUpdate(update,env){
    const prior=await env.DB.prepare("SELECT id FROM channels WHERE user_id=? AND chat_id=?").bind(id,String(g.result.id)).first();
    if(prior)await env.DB.prepare("UPDATE channels SET title=?,username=? WHERE id=? AND user_id=?").bind(g.result.title||String(g.result.id),g.result.username||null,prior.id,id).run();
    else await env.DB.prepare("INSERT INTO channels(user_id,chat_id,title,username,platform) VALUES(?,?,?,?,?)").bind(id,String(g.result.id),g.result.title||String(g.result.id),g.result.username||null,"ANDROID").run();
-   const created=prior||await env.DB.prepare("SELECT id FROM channels WHERE user_id=? AND chat_id=?").bind(id,String(g.result.id)).first();
-   await env.DB.prepare("UPDATE users SET state='edit_image',state_data=? WHERE user_id=?").bind(String(created.id),id).run();
-   return send(env,chat,t.photo,inline([[{text:t.skip,callback_data:"setup:image_skip"}]]));
+   await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();
+   const channelName=g.result.username?"@"+g.result.username:(g.result.title||"Telegram");
+   const success=lang==="ar"?"✅ تمت إضافة قناتك ("+channelName+") بنجاح!":lang==="ru"?"✅ Ваш канал ("+channelName+") успешно добавлен!":lang==="tr"?"✅ "+channelName+" kanalınız başarıyla eklendi!":"✅ Your channel ("+channelName+") was added successfully!";
+   const backLabel=lang==="ar"?"⬅️ رجوع":lang==="ru"?"⬅️ Назад":lang==="tr"?"⬅️ Geri":"⬅️ Back";
+   return send(env,chat,success,inline([[{text:backLabel,callback_data:"channel:add",style:"primary"}]]));
   }catch(e){return send(env,chat,t.badchannel);}
  }
  if(u.state==="edit_template"&&text){

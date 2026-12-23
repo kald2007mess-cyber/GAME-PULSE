@@ -677,7 +677,7 @@ async function getYotoDownloadLink(job,env,userId) {
 }
 function buildOxidePost(version,notes,link,extraText,template){
  const safeVersion=htmlEscape(version);
- const formattedNotes=(notes||"No details provided").replace(/\\s*(?=(?:🚙|📱|🔔|⚔️))/gu,"\\n").trim();
+ const formattedNotes=(notes||"No details provided").replace(/\s*(?=(?:🚙|📱|🔔|⚔️))/gu,"\n").trim();
  const safeNotes=htmlEscape(formattedNotes);
  const safeLink=htmlEscape(link);
  const android='<a href="'+safeLink+'">ANDROID</a>';

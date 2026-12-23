@@ -362,7 +362,7 @@ async function processUpdate(update,env){
   if(data==="channel:add_new"||data==="settings:add_channel"){
    await env.DB.prepare("UPDATE users SET state='add_channel',state_data='ANDROID' WHERE user_id=?").bind(id).run();
    const prompt=lang==="ar"?"📢 ربط قناة Telegram\n\nأضف @GAMEPULSE_VIPBOT مشرفًا في قناتك، ثم أرسل رابط القناة هنا.":lang==="ru"?"📢 Подключение канала\n\n1️⃣ Добавьте @GAMEPULSE_VIPBOT в канал как администратора.\n2️⃣ Разрешите публикацию сообщений.\n3️⃣ Отправьте ссылку или @username канала.\n\nПример: @MyGamingChannel или https://t.me/MyGamingChannel\n\n🔒 Канал будет добавлен только после проверки прав.":lang==="tr"?"📢 Kanal bağlama\n\n1️⃣ @GAMEPULSE_VIPBOT botunu kanalınıza yönetici olarak ekleyin.\n2️⃣ Mesaj gönderme izni verin.\n3️⃣ Kanal bağlantısını veya @username gönderin.\n\nÖrnek: @MyGamingChannel veya https://t.me/MyGamingChannel\n\n🔒 Kanal yalnızca izinler doğrulandıktan sonra eklenir.":"📢 Connect a publishing channel\n\n1️⃣ Add @GAMEPULSE_VIPBOT to your channel as an administrator.\n2️⃣ Grant permission to post messages.\n3️⃣ Send the channel link or @username.\n\nExample: @MyGamingChannel or https://t.me/MyGamingChannel\n\n🔒 The channel is added only after permissions are verified.";
-   return replaceScreen(env,chat,cb.message,prompt);
+   return replaceScreen(env,chat,cb.message,prompt,inline([[{text:(TXT[lang]||TXT.en).back,callback_data:"channel:add",style:"primary"}]]));
   }
   if(data==="setup:image_skip"){
    const channelId=Number(u.state_data)||null;

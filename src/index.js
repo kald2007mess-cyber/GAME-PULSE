@@ -7,7 +7,8 @@ import {
 const LANGS = ["en", "ru", "ar", "tr"];
 
 async function ensureYotoTables(env) {
-  await env.DB.prepare("CREATE TABLE IF NOT EXISTS yoto_accounts (user_id INTEGER PRIMARY KEY, encrypted_key TEXT NOT NULL, bot_id TEXT, connected_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS yoto_accounts (user_id INTEGER PRIMARY KEY, encrypted_key TEXT NOT NULL, bot_id TEXT, connected_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, status TEXT NOT NULL DEFAULT 'active')").run();
+  try { await env.DB.prepare("ALTER TABLE yoto_accounts ADD COLUMN status TEXT NOT NULL DEFAULT 'active'").run(); } catch {}
 }
 async function encryptionKey(env) {
   if (!env.YOTO_ENCRYPTION_KEY) throw new Error("YOTO_ENCRYPTION_KEY is not configured");
@@ -34,16 +35,27 @@ async function yotoAccount(env,id) {
 }
 async function yotoUserMenu(env,chat,id) {
   const row=await yotoAccount(env,id);
-  await ensureIngestTables(env);
-  const failed=await env.DB.prepare("SELECT d.upload_id,o.version FROM oxide_deliveries d JOIN oxide_uploads o ON o.upload_id=d.upload_id WHERE d.user_id=? AND d.status='failed' ORDER BY o.created_at DESC LIMIT 1").bind(id).first();
-  const label=row?.bot_id ? "🗃 Storage selected: "+row.bot_id : "🗃 Select storage bot";
-  const rows=[
-    [{text:row?"✅ Yoto connected":"🔑 Connect Yoto account",callback_data:"yoto:user_connect"}],
-    [{text:label,callback_data:"yoto:user_bots"}]
-  ];
-  if(failed&&row?.bot_id)rows.push([{text:"🔁 Retry OXIDE "+failed.version,callback_data:"yoto:user_retry:"+failed.upload_id}]);
-  rows.push([{text:"⬅️ Back",callback_data:"menu:home"}]);
-  return send(env,chat,"🔗 Connect your own Yoto Files account. Your API key is encrypted before it is saved.",inline(rows));
+  const lang=(await user(env,id)).language||"en";
+  const instructions={
+    ar:"🔑 ربط حساب Yoto\n\nللحصول على API Key، اتبع الخطوات التالية:\n\n1️⃣ افتح بوت @Yoto_App.\n2️⃣ اضغط على Профиль 👤.\n3️⃣ اختر Пользовательский API.\n4️⃣ انسخ مفتاح API وأرسله هنا.\n\n🆕 إذا لم يكن لديك مفتاح، أنشئ مفتاحًا جديدًا ثم أرسله.\n\n🔐 حافظ على سرية مفتاحك.",
+    en:"🔑 Connect your Yoto account\n\nTo get your API Key:\n\n1️⃣ Open @Yoto_App.\n2️⃣ Tap Профиль 👤.\n3️⃣ Select Пользовательский API.\n4️⃣ Copy your API Key and send it here.\n\n🆕 If you do not have a key, create a new one and send it here.\n\n🔐 Keep your key private.",
+    ru:"🔑 Подключение аккаунта Yoto\n\nЧтобы получить API Key:\n\n1️⃣ Откройте @Yoto_App.\n2️⃣ Нажмите Профиль 👤.\n3️⃣ Выберите Пользовательский API.\n4️⃣ Скопируйте API Key и отправьте его сюда.\n\n🆕 Если ключа нет, создайте новый и отправьте его.\n\n🔐 Храните ключ в секрете.",
+    tr:"🔑 Yoto hesabını bağla\n\nAPI Key almak için:\n\n1️⃣ @Yoto_App botunu açın.\n2️⃣ Профиль 👤 seçeneğine basın.\n3️⃣ Пользовательский API seçin.\n4️⃣ API Key'i kopyalayıp buraya gönderin.\n\n🆕 Anahtarınız yoksa yenisini oluşturup gönderin.\n\n🔐 Anahtarınızı gizli tutun."
+  };
+  if(!row){
+    await env.DB.prepare("UPDATE users SET state='yoto_key',state_data='ANDROID' WHERE user_id=?").bind(id).run();
+    return send(env,chat,instructions[lang]||instructions.en,inline([[{text:"🌐 Open @Yoto_App",url:"https://t.me/Yoto_App"}],[{text:(TXT[lang]||TXT.en).back,callback_data:"menu:home"}]]));
+  }
+  let botLabel="Storage bot · "+row.bot_id;
+  try {
+    const key=await decryptYotoKey(env,row.encrypted_key);
+    const result=await yotoListBots(env,key);
+    const bot=(result.bots||[]).find(x=>String(x.bot_id)===String(row.bot_id));
+    if(bot)botLabel=bot.username?"@"+bot.username:"Storage bot · "+row.bot_id;
+  } catch {}
+  const rows=[[{text:"🗃 "+botLabel,callback_data:"yoto:account_info",style:"success"}]];
+  rows.push([{text:(TXT[lang]||TXT.en).back,callback_data:"menu:home"}]);
+  return send(env,chat,instructions[lang]||instructions.en,inline(rows));
 }
 async function yotoUserBots(env,chat,id) {
   const row=await yotoAccount(env,id);
@@ -218,7 +230,7 @@ async function processUpdate(update,env){
    return replaceScreen(env,chat,cb.message,body,inline([[{text:(TXT[lang]||TXT.en).back,callback_data:"menu:home"}]]));
   }
   if(data==="menu:language")return replaceScreen(env,chat,cb.message,t.choose,langButtons());
-  if(data==="service:oxide"){const account=await yotoAccount(env,id);if(account?.bot_id)return channelMenu(env,chat,id,lang);return replaceScreen(env,chat,cb.message,t.oxide,inline([[{text:"🤖 ANDROID",callback_data:"platform:ANDROID"}],[{text:"🍎 IOS",callback_data:"platform:IOS"}],[{text:"💻 PC",callback_data:"platform:PC"}]]));}
+  if(data==="service:oxide")return yotoUserMenu(env,chat,id);
   if(data.startsWith("platform:")){
    if(data.split(":")[1]!=="ANDROID")return replaceScreen(env,chat,cb.message,t.notready,inline([[{text:"🤖 ANDROID",callback_data:"platform:ANDROID"}]]));
    await env.DB.prepare("UPDATE users SET state='yoto_key',state_data='ANDROID' WHERE user_id=?").bind(id).run();
@@ -233,6 +245,37 @@ async function processUpdate(update,env){
     await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();
     return channelMenu(env,chat,id,lang);
    }catch(e){return replaceScreen(env,chat,cb.message,"❌ "+e.message);}
+  }
+  if(data==="yoto:account_info"){
+   const row=await yotoAccount(env,id);
+   if(!row)return yotoUserMenu(env,chat,id);
+   let botLabel="Storage bot · "+row.bot_id;
+   try{
+    const key=await decryptYotoKey(env,row.encrypted_key),result=await yotoListBots(env,key);
+    const bot=(result.bots||[]).find(x=>String(x.bot_id)===String(row.bot_id));
+    if(bot)botLabel=bot.username?"@"+bot.username:"Storage bot · "+row.bot_id;
+   }catch{}
+   const paused=row.status==="paused";
+   const body=lang==="ar"?"☁️ معلومات حساب Yoto\n\n🤖 بوت التخزين: "+botLabel+"\n"+(paused?"⏸ الحالة: متوقف":"🟢 الحالة: متصل")+"\n🔑 API Key: محفوظ ومشفّر":lang==="ru"?"☁️ Информация об аккаунте Yoto\n\n🤖 Бот хранения: "+botLabel+"\n"+(paused?"⏸ Статус: приостановлен":"🟢 Статус: подключён")+"\n🔑 API Key: сохранён и зашифрован":lang==="tr"?"☁️ Yoto hesap bilgileri\n\n🤖 Depolama botu: "+botLabel+"\n"+(paused?"⏸ Durum: duraklatıldı":"🟢 Durum: bağlı")+"\n🔑 API Key: kayıtlı ve şifreli":"☁️ Yoto account information\n\n🤖 Storage bot: "+botLabel+"\n"+(paused?"⏸ Status: paused":"🟢 Status: connected")+"\n🔑 API Key: saved and encrypted";
+   const pauseLabel=paused?(lang==="ar"?"🟢 استئناف":lang==="ru"?"🟢 Возобновить":lang==="tr"?"🟢 Devam et":"🟢 Resume"):(lang==="ar"?"🟢 توقيف":lang==="ru"?"🟢 Приостановить":lang==="tr"?"🟢 Duraklat":"🟢 Pause");
+   const deleteLabel=lang==="ar"?"🔴 حذف":lang==="ru"?"🔴 Удалить":lang==="tr"?"🔴 Sil":"🔴 Delete";
+   const backLabel=(TXT[lang]||TXT.en).back;
+   return replaceScreen(env,chat,cb.message,body,inline([[{text:pauseLabel,callback_data:paused?"yoto:resume":"yoto:pause",style:"success"}],[{text:deleteLabel,callback_data:"yoto:delete",style:"danger"}],[{text:backLabel,callback_data:"service:oxide"}]]));
+  }
+  if(data==="yoto:pause"||data==="yoto:resume"){
+   const paused=data==="yoto:pause";
+   await env.DB.prepare("UPDATE yoto_accounts SET status=? WHERE user_id=?").bind(paused?"paused":"active",id).run();
+   const notice=paused?(lang==="ar"?"⏸ تم توقيف حساب Yoto مؤقتًا. يمكنك استئنافه في أي وقت.":lang==="ru"?"⏸ Аккаунт Yoto приостановлен. Вы можете возобновить его в любое время.":"⏸ Yoto account paused. You can resume it at any time."):(lang==="ar"?"🟢 تم استئناف حساب Yoto.":lang==="ru"?"🟢 Аккаунт Yoto возобновлён.":"🟢 Yoto account resumed.");
+   return replaceScreen(env,chat,cb.message,notice,inline([[{text:lang==="ar"?"📋 معلومات الحساب":lang==="ru"?"📋 Информация об аккаунте":"📋 Account information",callback_data:"yoto:account_info"}],[{text:(TXT[lang]||TXT.en).back,callback_data:"service:oxide"}]]));
+  }
+  if(data==="yoto:delete"){
+   const prompt=lang==="ar"?"⚠️ هل تريد حذف حساب Yoto ومفتاح API المحفوظ؟":lang==="ru"?"⚠️ Удалить аккаунт Yoto и сохранённый API Key?":lang==="tr"?"⚠️ Yoto hesabı ve kayıtlı API Key silinsin mi?":"⚠️ Delete your Yoto account and saved API Key?";
+   return replaceScreen(env,chat,cb.message,prompt,inline([[{text:lang==="ar"?"🔴 نعم، احذف الحساب":lang==="ru"?"🔴 Да, удалить":lang==="tr"?"🔴 Evet, sil":"🔴 Yes, delete",callback_data:"yoto:delete_confirm",style:"danger"}],[{text:(TXT[lang]||TXT.en).back,callback_data:"yoto:account_info"}]]));
+  }
+  if(data==="yoto:delete_confirm"){
+   await env.DB.prepare("DELETE FROM yoto_accounts WHERE user_id=?").bind(id).run();
+   await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();
+   return replaceScreen(env,chat,cb.message,lang==="ar"?"✅ تم حذف حساب Yoto ومفتاح API المحفوظ.":lang==="ru"?"✅ Аккаунт Yoto и сохранённый API Key удалены.":lang==="tr"?"✅ Yoto hesabı ve сохранённый API Key silindi.":"✅ Yoto account and saved API Key deleted.",inline([[{text:lang==="ar"?"🔑 ربط حساب Yoto":lang==="ru"?"🔑 Подключить Yoto":lang==="tr"?"🔑 Yoto hesabını bağla":"🔑 Connect Yoto",callback_data:"service:oxide",style:"success"}],[{text:(TXT[lang]||TXT.en).back,callback_data:"menu:home"}]]));
   }
   if(data==="yoto:unlink"){
    const prompt=lang==="ar"?"⚠️ هل تريد إلغاء ربط حساب Yoto API؟\\n\\nسيتم حذف مفتاح API وبوت التخزين المختار من GAME PULSE. لن تُحذف قنواتك أو إعدادات منشوراتك.":lang==="ru"?"⚠️ Отключить аккаунт Yoto API?\\n\\nКлюч API и выбранный бот хранения будут удалены из GAME PULSE. Ваши каналы и настройки публикаций останутся.":lang==="tr"?"⚠️ Yoto API bağlantısı kesilsin mi?\\n\\nAPI anahtarı ve seçili depolama botu GAME PULSE'tan silinir. Kanallarınız ve gönderi ayarlarınız korunur.":"⚠️ Unlink your Yoto API account?\\n\\nYour API key and selected storage bot will be removed from GAME PULSE. Your channels and post settings will remain.";
@@ -496,6 +539,7 @@ async function getYotoDownloadLink(job,env,userId) {
  if(saved?.url)return saved.url;
  const account=await yotoAccount(env,userId);
  if(!account?.encrypted_key||!account.bot_id)throw new Error("This channel owner has not completed Yoto setup");
+ if(account.status==="paused")throw new Error("The Yoto account is paused by its owner");
  const apiKey=await decryptYotoKey(env,account.encrypted_key);
  const botId=String(account.bot_id);
  const source={readPart:(_part,offset,length)=>readOxideRange(env,job.upload_id,offset,length)};

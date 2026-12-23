@@ -705,28 +705,46 @@ function buildOxidePost(version,notes,link,extraText,template){
 }
 async function processOxideUpload(uploadId,env,origin){
  await ensureIngestTables(env);
+ await ensureYotoTables(env);
  const job=await env.DB.prepare("SELECT * FROM oxide_uploads WHERE upload_id=?").bind(uploadId).first();
  if(!job)throw new Error("Upload job not found");
  if(job.status==="complete")return;
  await env.DB.prepare("UPDATE oxide_uploads SET status='processing',last_error=NULL WHERE upload_id=?").bind(uploadId).run();
- if(!env.ADMIN_ID)throw new Error("ADMIN_ID is required for the central Yoto account");
- const centralYotoUserId=Number(env.ADMIN_ID);
- if(!Number.isSafeInteger(centralYotoUserId)||centralYotoUserId<=0)throw new Error("ADMIN_ID is invalid");
- const channels=await env.DB.prepare("SELECT * FROM channels ORDER BY id").all();
- if(!(channels.results||[]).length){
+ const channels=await env.DB.prepare("SELECT * FROM channels WHERE publishing_enabled IS NULL OR publishing_enabled<>0 ORDER BY user_id,id").all();
+ const activeChannels=channels.results||[];
+ if(!activeChannels.length){
   await env.DB.prepare("UPDATE oxide_uploads SET status='complete' WHERE upload_id=?").bind(uploadId).run();
-  console.log("OXIDE upload staged centrally; no registered channels",uploadId); return;
+  console.log("OXIDE upload staged; no enabled user channels",uploadId); return;
  }
- // Upload the R2-staged package to the administrator's Yoto storage once.
- // The cached link is then reused for every channel in this distribution job.
- const downloadUrl=await getYotoDownloadLink(job,env,centralYotoUserId);
+ let centralYotoUserId=null;
+ const ownerLinks=new Map();
  let published=0;
- for(const channel of channels.results||[]){
-  if(channel.publishing_enabled===0)continue;
-  await env.DB.prepare("INSERT OR IGNORE INTO oxide_channel_deliveries(upload_id,user_id,channel_id,status) VALUES(?,?,?,'pending')").bind(uploadId,channel.user_id,channel.id).run();
-  const prior=await env.DB.prepare("SELECT status FROM oxide_channel_deliveries WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,channel.user_id,channel.id).first();
+ for(const channel of activeChannels){
+  const ownerId=Number(channel.user_id);
+  if(!Number.isSafeInteger(ownerId)||ownerId<=0)throw new Error("Invalid channel owner for channel "+channel.id);
+  await env.DB.prepare("INSERT OR IGNORE INTO oxide_channel_deliveries(upload_id,user_id,channel_id,status) VALUES(?,?,?,'pending')").bind(uploadId,ownerId,channel.id).run();
+  const prior=await env.DB.prepare("SELECT status FROM oxide_channel_deliveries WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,ownerId,channel.id).first();
   if(prior?.status==="published")continue;
-  const post=buildOxidePost(job.version,job.notes,downloadUrl,channel.extra_text,channel.post_template);
+
+  let delivery=ownerLinks.get(ownerId);
+  if(!delivery){
+   const account=await yotoAccount(env,ownerId);
+   if(account){
+    if(!account.encrypted_key||!account.bot_id)throw new Error("Yoto account for user "+ownerId+" is incomplete; reconnect Yoto before publishing");
+    if(account.status==="paused")throw new Error("Yoto account for user "+ownerId+" is paused by its owner");
+    delivery={url:await getYotoDownloadLink(job,env,ownerId),source:"owner"};
+   }else{
+    if(!env.ADMIN_ID)throw new Error("ADMIN_ID is required because user "+ownerId+" has no Yoto account");
+    if(centralYotoUserId===null){
+     centralYotoUserId=Number(env.ADMIN_ID);
+     if(!Number.isSafeInteger(centralYotoUserId)||centralYotoUserId<=0)throw new Error("ADMIN_ID is invalid");
+    }
+    delivery={url:await getYotoDownloadLink(job,env,centralYotoUserId),source:"admin"};
+   }
+   ownerLinks.set(ownerId,delivery);
+  }
+
+  const post=buildOxidePost(job.version,job.notes,delivery.url,channel.extra_text,channel.post_template);
   let result;
   if(post.length<=1024)result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:OXIDE_UPDATE_IMAGE_URL,caption:post,parse_mode:"HTML"});
   else{
@@ -735,12 +753,15 @@ async function processOxideUpload(uploadId,env,origin){
    result=await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.chat_id,text:post,parse_mode:"HTML",disable_web_page_preview:false});
   }
   if(!result?.ok)throw new Error(result?.description||"Telegram channel publish failed");
-  await env.DB.prepare("UPDATE oxide_channel_deliveries SET status='published' WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,channel.user_id,channel.id).run();
+  await env.DB.prepare("UPDATE oxide_channel_deliveries SET status='published' WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,ownerId,channel.id).run();
   published++;
-  await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.user_id,text:"✅ OXIDE "+job.version+" was published using the single central Yoto download link."}).catch(()=>null);
+  const notice=delivery.source==="owner"
+   ?"✅ OXIDE "+job.version+" was published to your channel using your own Yoto account."
+   :"✅ OXIDE "+job.version+" was published to your channel using the GAME PULSE admin Yoto account.";
+  await api(env.BOT_TOKEN,"sendMessage",{chat_id:ownerId,text:notice}).catch(()=>null);
  }
  await env.DB.prepare("UPDATE oxide_uploads SET status='complete' WHERE upload_id=?").bind(uploadId).run();
- console.log("OXIDE central Yoto distribution finished",uploadId,{published,oneCentralYotoUpload:true});
+ console.log("OXIDE per-user distribution finished",uploadId,{published,owners:ownerLinks.size,adminFallbackOwners:Array.from(ownerLinks.entries()).filter(([,v])=>v.source==="admin").map(([id])=>id)});
 }
 
 export default {async fetch(request,env){

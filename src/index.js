@@ -209,10 +209,24 @@ async function channelSettings(env,chat,id,channelId,lang){
 }
 async function settingsMenu(env,chat,id,lang){
  const ar=lang==="ar",ru=lang==="ru",tr=lang==="tr";
- const title=ar?"⚙️ الإعدادات":ru?"⚙️ Настройки":tr?"⚙️ Ayarlar":"⚙️ Settings";
+ const title=ar?"⚙️ إعدادات GAME PULSE":ru?"⚙️ Настройки GAME PULSE":tr?"⚙️ GAME PULSE Ayarları":"⚙️ GAME PULSE Settings";
+ const description=ar
+  ?"تحكّم في تجربة النشر وإدارة قنواتك بسهولة.\n\nاختر القسم الذي تريد العمل عليه:"
+  :ru
+   ?"Управляйте публикациями и своими каналами в одном месте.\n\nВыберите нужный раздел:"
+   :tr
+    ?"Yayınlarınızı ve kanallarınızı tek yerden yönetin.\n\nİşlem yapmak istediğiniz bölümü seçin:"
+    :"Manage your publishing experience and channels in one place.\n\nChoose a section to continue:";
+ const edit=ar?"🔵 تعديل منشور":ru?"🔵 Изменить публикацию":tr?"🔵 Gönderiyi düzenle":"🔵 Edit post";
  const auto=ar?"🔵 النشر التلقائي":ru?"🔵 Автоматическая публикация":tr?"🔵 Otomatik yayın":"🔵 Automatic publishing";
- const back=ar?"⬅️ رجوع":ru?"⬅️ Назад":tr?"⬅️ Geri":"⬅️ Back";
- return send(env,chat,title,inline([[{text:auto,callback_data:"settings:auto",style:"primary"}],[{text:back,callback_data:"menu:home"}]]));
+ const notices=ar?"🔵 الإشعارات":ru?"🔵 Уведомления":tr?"🔵 Bildirimler":"🔵 Notifications";
+ const back=ar?"🟢 الرجوع":ru?"🟢 Назад":tr?"🟢 Geri":"🟢 Back";
+ return send(env,chat,title+"\n\n"+description,inline([
+  [{text:edit,callback_data:"settings:edit:pending",style:"primary"}],
+  [{text:auto,callback_data:"settings:auto:pending",style:"primary"}],
+  [{text:notices,callback_data:"settings:notifications:pending",style:"primary"}],
+  [{text:back,callback_data:"menu:home",style:"success"}]
+ ]));
 }
 async function automaticPublishingSettings(env,chat,id,lang){
  const ar=lang==="ar",ru=lang==="ru",tr=lang==="tr";
@@ -301,7 +315,6 @@ async function processUpdate(update,env){
   }
   if(data==="menu:home")return replaceScreen(env,chat,cb.message,homeText(lang),mainMenuButtons(lang));
   if(data==="settings:home"||data==="settings:open")return settingsMenu(env,chat,id,lang);
-  if(data==="settings:auto")return automaticPublishingSettings(env,chat,id,lang);
   if(data==="support:home"){
    await env.DB.prepare("UPDATE users SET state='support_wait',state_data=NULL WHERE user_id=?").bind(id).run();
    const body={

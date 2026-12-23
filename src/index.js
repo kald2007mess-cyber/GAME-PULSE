@@ -5,6 +5,7 @@ import {
 } from "./yoto.js";
 
 const LANGS = ["en", "ru", "ar", "tr"];
+const OXIDE_UPDATE_IMAGE_URL = "https://raw.githubusercontent.com/kald2007mess-cyber/GAME-PULSE/6c91822f32bcb90f8f70718e0ed82a1cca757d47/IMG_20261221_161422_710.jpg";
 
 async function ensureYotoTables(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS yoto_accounts (user_id INTEGER PRIMARY KEY, encrypted_key TEXT NOT NULL, bot_id TEXT, connected_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, status TEXT NOT NULL DEFAULT 'active')").run();
@@ -245,10 +246,11 @@ async function publishLatestOxideForAdmin(env, adminId, chat) {
   if (prior?.status === "published") { skipped++; continue; }
   const post = buildOxidePost(job.version,job.notes,central.url,channel.extra_text,channel.post_template);
   let result;
-  if (channel.image_file_id && post.length <= 1024) {
-   result = await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:channel.image_file_id,caption:post,parse_mode:"HTML"});
+  if (post.length <= 1024) {
+   result = await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:OXIDE_UPDATE_IMAGE_URL,caption:post,parse_mode:"HTML"});
   } else {
-   if (channel.image_file_id) await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:channel.image_file_id}).catch(()=>null);
+   const photoResult = await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:OXIDE_UPDATE_IMAGE_URL});
+   if (!photoResult?.ok) throw new Error(photoResult?.description || "Telegram image publish failed");
    result = await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.chat_id,text:post,parse_mode:"HTML",disable_web_page_preview:false});
   }
   if (!result?.ok) throw new Error(result?.description || "Telegram publish failed");
@@ -726,9 +728,10 @@ async function processOxideUpload(uploadId,env,origin){
   if(prior?.status==="published")continue;
   const post=buildOxidePost(job.version,job.notes,downloadUrl,channel.extra_text,channel.post_template);
   let result;
-  if(channel.image_file_id&&post.length<=1024)result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:channel.image_file_id,caption:post,parse_mode:"HTML"});
+  if(post.length<=1024)result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:OXIDE_UPDATE_IMAGE_URL,caption:post,parse_mode:"HTML"});
   else{
-   if(channel.image_file_id)await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:channel.image_file_id}).catch(()=>null);
+   const photoResult=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:OXIDE_UPDATE_IMAGE_URL});
+   if(!photoResult?.ok)throw new Error(photoResult?.description||"Telegram image publish failed");
    result=await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.chat_id,text:post,parse_mode:"HTML",disable_web_page_preview:false});
   }
   if(!result?.ok)throw new Error(result?.description||"Telegram channel publish failed");

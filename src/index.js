@@ -37,14 +37,14 @@ async function yotoUserMenu(env,chat,id) {
   const row=await yotoAccount(env,id);
   const lang=(await user(env,id)).language||"en";
   const instructions={
-    ar:"🔑 ربط حساب Yoto\n\nللحصول على API Key، اتبع الخطوات التالية:\n\n1️⃣ افتح بوت @Yoto_App.\n2️⃣ اضغط على Профиль 👤.\n3️⃣ اختر Пользовательский API.\n4️⃣ انسخ مفتاح API وأرسله هنا.\n\n🆕 إذا لم يكن لديك مفتاح، أنشئ مفتاحًا جديدًا ثم أرسله.\n\n🔐 حافظ على سرية مفتاحك.",
+    ar:"🔑 ربط حساب Yoto\n\nللحصول على API Key، اتبع الخطوات التالية:\n\n1️⃣ افتح بوت @Yoto_App.\n2️⃣ اضغط على Профиль 👤.\n3️⃣ اختر Пользовательский API.\n4️⃣ انسخ مفتاح API وأرسله هنا.\n\n🆕 إذا لم يكن لديك مفتاح، أنشئ مفتاحًا جديدًا ثم أرسله.\n\n🔐 حافظ على سرية مفتاحك.\n\n📩 أرسل API هنا.",
     en:"🔑 Connect your Yoto account\n\nTo get your API Key:\n\n1️⃣ Open @Yoto_App.\n2️⃣ Tap Профиль 👤.\n3️⃣ Select Пользовательский API.\n4️⃣ Copy your API Key and send it here.\n\n🆕 If you do not have a key, create a new one and send it here.\n\n🔐 Keep your key private.",
     ru:"🔑 Подключение аккаунта Yoto\n\nЧтобы получить API Key:\n\n1️⃣ Откройте @Yoto_App.\n2️⃣ Нажмите Профиль 👤.\n3️⃣ Выберите Пользовательский API.\n4️⃣ Скопируйте API Key и отправьте его сюда.\n\n🆕 Если ключа нет, создайте новый и отправьте его.\n\n🔐 Храните ключ в секрете.",
     tr:"🔑 Yoto hesabını bağla\n\nAPI Key almak için:\n\n1️⃣ @Yoto_App botunu açın.\n2️⃣ Профиль 👤 seçeneğine basın.\n3️⃣ Пользовательский API seçin.\n4️⃣ API Key'i kopyalayıp buraya gönderin.\n\n🆕 Anahtarınız yoksa yenisini oluşturup gönderin.\n\n🔐 Anahtarınızı gizli tutun."
   };
   if(!row){
     await env.DB.prepare("UPDATE users SET state='yoto_key',state_data='ANDROID' WHERE user_id=?").bind(id).run();
-    return send(env,chat,instructions[lang]||instructions.en,inline([[{text:lang==="ar"?"🌐 فتح @Yoto_App":lang==="ru"?"🌐 Открыть @Yoto_App":lang==="tr"?"🌐 @Yoto_App\u0027u aç":"🌐 Open @Yoto_App",url:"https://t.me/Yoto_App"}],[{text:(TXT[lang]||TXT.en).back,callback_data:"menu:home"}]]));
+    return send(env,chat,instructions[lang]||instructions.en,inline([[{text:(TXT[lang]||TXT.en).back,callback_data:"menu:home",style:"primary"}]]));
   }
   let botLabel="Storage bot · "+row.bot_id;
   try {

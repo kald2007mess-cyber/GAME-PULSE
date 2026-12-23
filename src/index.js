@@ -245,12 +245,12 @@ async function processUpdate(update,env){
   if(data==="support:home"){
    await env.DB.prepare("UPDATE users SET state='support_wait',state_data=NULL WHERE user_id=?").bind(id).run();
    const body={
-    ar:"🆘 الدعم والمساعدة\\n\\n📩 أرسل أي رسالة أو استفسار، وسيتم إيصاله إلى فريق الدعم.\\n\\nيرجى الانتظار حتى يصلك الرد. يمكنك إرسال نص أو صورة أو ملف.",
-    en:"🆘 Support & Help\\n\\n📩 Send any message or question and it will be delivered to our support team.\\n\\nPlease wait for a reply. You can send text, photos, or files.",
-    ru:"🆘 Поддержка\\n\\n📩 Отправьте сообщение или вопрос — он будет передан службе поддержки.\\n\\nПожалуйста, дождитесь ответа. Можно отправлять текст, фото и файлы.",
-    tr:"🆘 Destek ve yardım\\n\\n📩 Mesajınızı veya sorunuzu gönderin; destek ekibimize iletilecektir.\\n\\nLütfen yanıtımızı bekleyin. Metin, fotoğraf veya dosya gönderebilirsiniz.",
-    fr:"🆘 Assistance\\n\\n📩 Envoyez votre message ou votre question ; il sera transmis à notre assistance.\\n\\nVeuillez attendre notre réponse. Vous pouvez envoyer du texte, des photos ou des fichiers."
-   }[lang]||"📩 Send your message to support.";
+    ar:"🆘 مركز دعم GAME PULSE\\n\\n💜 نحن هنا لمساعدتك!\\n\\n💬 اشرح مشكلتك أو اطرح سؤالك، وستصل رسالتك مباشرة إلى فريق الدعم.\\n\\n📎 يمكنك إرسال نص أو صورة أو ملف.\\n⏳ انتظر ردّ المسؤول.\\n\\n⚡ GAME PULSE — نحن دائمًا بجانبك!",
+    en:"🆘 GAME PULSE Support Center\\n\\n💜 We’re here to help!\\n\\n💬 Describe your issue or ask a question. Your message will be sent directly to our support team.\\n\\n📎 You can send text, photos, or files.\\n⏳ Please wait for an administrator’s reply.\\n\\n⚡ GAME PULSE — We’re always here for you!",
+    ru:"🆘 Центр поддержки GAME PULSE\\n\\n💜 Мы всегда готовы помочь!\\n\\n💬 Опишите проблему или задайте вопрос — ваше сообщение будет доставлено прямо в службу поддержки.\\n\\n📎 Можно отправить текст, фото или файл.\\n⏳ Дождитесь ответа администратора.\\n\\n⚡ GAME PULSE — Мы всегда рядом!",
+    tr:"🆘 GAME PULSE Destek Merkezi\\n\\n💜 Size yardımcı olmak için buradayız!\\n\\n💬 Sorununuzu açıklayın veya sorunuzu yazın. Mesajınız doğrudan destek ekibimize iletilecektir.\\n\\n📎 Metin, fotoğraf veya dosya gönderebilirsiniz.\\n⏳ Yönetici yanıtını bekleyin.\\n\\n⚡ GAME PULSE — Her zaman yanınızdayız!",
+    fr:"🆘 Centre d’assistance GAME PULSE\\n\\n💜 Nous sommes là pour vous aider !\\n\\n💬 Décrivez votre problème ou posez votre question. Votre message sera transmis directement à notre équipe d’assistance.\\n\\n📎 Vous pouvez envoyer un texte, une photo ou un fichier.\\n⏳ Veuillez attendre la réponse d’un administrateur.\\n\\n⚡ GAME PULSE — Toujours à vos côtés !"
+   }[lang]||"🆘 GAME PULSE Support Center\\n\\n💬 Send your message to our support team.";
    return replaceScreen(env,chat,cb.message,body,inline([[{text:(TXT[lang]||TXT.en).back,callback_data:"menu:home",style:"primary"}]]));
   }
   if(data==="menu:language")return replaceScreen(env,chat,cb.message,t.choose,langButtons());

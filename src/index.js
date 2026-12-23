@@ -44,7 +44,7 @@ async function yotoUserMenu(env,chat,id) {
   };
   if(!row){
     await env.DB.prepare("UPDATE users SET state='yoto_key',state_data='ANDROID' WHERE user_id=?").bind(id).run();
-    return send(env,chat,instructions[lang]||instructions.en,inline([[{text:"🌐 Open @Yoto_App",url:"https://t.me/Yoto_App"}],[{text:(TXT[lang]||TXT.en).back,callback_data:"menu:home"}]]));
+    return send(env,chat,instructions[lang]||instructions.en,inline([[{text:lang==="ar"?"🌐 فتح @Yoto_App":lang==="ru"?"🌐 Открыть @Yoto_App":lang==="tr"?"🌐 @Yoto_App\u0027u aç":"🌐 Open @Yoto_App",url:"https://t.me/Yoto_App"}],[{text:(TXT[lang]||TXT.en).back,callback_data:"menu:home"}]]));
   }
   let botLabel="Storage bot · "+row.bot_id;
   try {
@@ -535,11 +535,11 @@ async function readOxideRange(env, uploadId, offset, length) {
 async function getYotoDownloadLink(job,env,userId) {
  await ensureYotoTables(env);
  await env.DB.prepare("CREATE TABLE IF NOT EXISTS oxide_user_yoto_links (upload_id TEXT NOT NULL, user_id INTEGER NOT NULL, url TEXT NOT NULL, yoto_upload_id TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(upload_id,user_id))").run();
- const saved=await env.DB.prepare("SELECT url FROM oxide_user_yoto_links WHERE upload_id=? AND user_id=?").bind(job.upload_id,userId).first();
- if(saved?.url)return saved.url;
  const account=await yotoAccount(env,userId);
  if(!account?.encrypted_key||!account.bot_id)throw new Error("This channel owner has not completed Yoto setup");
  if(account.status==="paused")throw new Error("The Yoto account is paused by its owner");
+ const saved=await env.DB.prepare("SELECT url FROM oxide_user_yoto_links WHERE upload_id=? AND user_id=?").bind(job.upload_id,userId).first();
+ if(saved?.url)return saved.url;
  const apiKey=await decryptYotoKey(env,account.encrypted_key);
  const botId=String(account.bot_id);
  const source={readPart:(_part,offset,length)=>readOxideRange(env,job.upload_id,offset,length)};

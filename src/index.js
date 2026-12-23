@@ -64,6 +64,7 @@ const TXT = {
   ar: {welcome:"مرحباً بك في GAME PULSE. اختر اللغة:", home:"🎮 GAME PULSE\nاختر الخدمة:", oxide:"⚡ إدارة قنوات OXIDE", add:"➕ إضافة قناة", channels:"📢 قنواتي", back:"⬅️ رجوع", lang:"🌐 اللغة", sub:"اشترك في القناة المطلوبة ثم تحقق.", verify:"✅ التحقق من الاشتراك", notJoined:"لم تشترك في القناة المطلوبة بعد.", added:"✅ تمت إضافة القناة.", askChannel:"أرسل @username أو Chat ID للقناة. أضف البوت مشرفاً مع صلاحية النشر أولاً.", noChannels:"لم تتم إضافة قنوات بعد.", badChannel:"❌ لا أستطيع الوصول للقناة. تأكد من أن البوت مشرف ولديه صلاحية النشر.", deleted:"تم حذف القناة.", askText:"أرسل النص الإضافي لمنشورات OXIDE أو /cancel.", saved:"✅ تم الحفظ.", askImage:"أرسل صورة للقناة أو /cancel.", preview:"معاينة", text:"تعديل النص", image:"تغيير الصورة", reset:"استعادة الإعدادات", del:"حذف القناة", choose:"اختر قناة:"},
   tr: {welcome:"GAME PULSE'a hoş geldiniz. Dilinizi seçin:", home:"🎮 GAME PULSE\nBir hizmet seçin:", oxide:"⚡ OXIDE kanal yönetimi", add:"➕ Kanal ekle", channels:"📢 Kanallarım", back:"⬅️ Geri", lang:"🌐 Dil", sub:"Gerekli kanala katılın ve doğrulayın.", verify:"✅ Aboneliği doğrula", notJoined:"Henüz gerekli kanala katılmadınız.", added:"✅ Kanal eklendi.", askChannel:"Kanal @username veya sayısal chat ID gönderin. Önce bota yönetici olarak gönderi izni verin.", noChannels:"Henüz kanal eklenmedi.", badChannel:"❌ Kanala erişemiyorum. Botun yönetici ve gönderi izni olduğunu kontrol edin.", deleted:"Kanal silindi.", askText:"OXIDE gönderilerine eklenecek metni gönderin veya /cancel.", saved:"✅ Kaydedildi.", askImage:"Bu kanal için fotoğraf gönderin veya /cancel.", preview:"Önizleme", text:"Ek metni düzenle", image:"Resmi değiştir", reset:"Ayarları sıfırla", del:"Kanalı sil", choose:"Bir kanal seçin:"}
 };
+TXT.fr={...TXT.en,back:"⬅️ Retour",lang:"🌐 Langue",choose:"Choisissez une chaîne :"};
 const api = (token, method, body) => fetch(`https://api.telegram.org/bot${token}/${method}`, {method:"POST", headers:{"content-type":"application/json"}, body:JSON.stringify(body)}).then(r=>r.json());
 async function ensureUiSchema(env){
  try{await env.DB.prepare("ALTER TABLE users ADD COLUMN ui_message_id INTEGER").run();}catch{}
@@ -297,7 +298,7 @@ async function processUpdate(update,env){
  if(text==="/admin"){if(!env.ADMIN_ID||String(id)!==String(env.ADMIN_ID))return send(env,chat,"⛔ Not authorized.");return adminPanel(env,chat);}
  if(text.startsWith("/start")){
   await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();
-  return send(env,chat,FLOW.en.choose,langButtons());
+  return u.language&&LANGS.includes(u.language)?send(env,chat,homeText(u.language),mainMenuButtons(u.language)):send(env,chat,FLOW.en.choose,langButtons());
  }
  if(text==="/language"){await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:msg.message_id}).catch(()=>null);return send(env,chat,t.choose,langButtons());}
  if(text==="/cancel"){

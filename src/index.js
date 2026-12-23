@@ -304,7 +304,7 @@ async function previewCurrentBeta(env,chat,id,lang){
  if(!job)return send(env,chat,lang==="ar"?"⚠️ لا يوجد إصدار BETA مكتمل ومتاح حالياً.":lang==="ru"?"⚠️ Нет доступной завершённой BETA-версии.":"⚠️ No completed BETA version is currently available.");
  const channels=await env.DB.prepare("SELECT * FROM channels WHERE user_id=? AND (publishing_enabled IS NULL OR publishing_enabled<>0) ORDER BY id").bind(id).all();
  const targets=channels.results||[];
- if(!targets.length)return send(env,chat,lang==="ar"?"⚠️ أضف قناة وفعّل ذلك مجدداً.":lang==="ru"?"⚠️ Добавьте канал и снова включите публикацию.":"⚠️ Add a channel and enable publishing again.",inline([[{text:lang==="ar"?"🔵 رجوع":lang==="ru"?"🔵 Назад":"🔵 Back",callback_data:"menu:home",style:"primary"}]]));
+ if(!targets.length)return send(env,chat,lang==="ar"?"⚠️ أضف قناة وفعّل ذلك مجدداً.":lang==="ru"?"⚠️ Добавьте канал и снова включите публикацию.":"⚠️ Add a channel and enable publishing again.",inline([[{text:lang==="ar"?"رجوع":lang==="ru"?"Назад":"Back",callback_data:"menu:home",style:"primary"}]]));
  let skipped=0;
  for(const c of targets){
   await env.DB.prepare("INSERT OR IGNORE INTO oxide_channel_deliveries(upload_id,user_id,channel_id,status) VALUES(?,?,?,'pending')").bind(job.upload_id,id,c.id).run();

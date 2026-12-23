@@ -85,7 +85,7 @@ async function replaceScreen(env,chat,oldMessage,text,markup){
  return send(env,chat,text,markup);
 }
 function inline(rows){return {inline_keyboard:rows};}
-function langButtons(){return inline([[{text:"🇺🇸 English",callback_data:"lang:en"}],[{text:"🇷🇺 Русский",callback_data:"lang:ru"}],[{text:"🇩🇿 العربية",callback_data:"lang:ar"}],[{text:"🇹🇷 Türkçe",callback_data:"lang:tr"}]]);}
+function langButtons(){return inline([[{text:"🇺🇸 English",callback_data:"lang:en",style:"primary"}],[{text:"🇷🇺 Русский",callback_data:"lang:ru",style:"primary"}],[{text:"🇩🇿 العربية",callback_data:"lang:ar",style:"primary"}],[{text:"🇹🇷 Türkçe",callback_data:"lang:tr",style:"primary"}]]);}
 function mainMenuButtons(lang){
   const labels={
     en:["🔗 Add Yoto account","📢 Add channel","⚙️ Settings","🆘 Support & Help","🌐 Language"],
@@ -94,7 +94,7 @@ function mainMenuButtons(lang){
     tr:["🔗 Yoto hesabı ekle","📢 Kanal ekle","⚙️ Ayarlar","🆘 Destek ve yardım","🌐 Dil"]
   };
   const b=labels[lang]||labels.en;
-  return inline([[{text:b[0],callback_data:"service:oxide"}],[{text:b[1],callback_data:"channel:add"}],[{text:b[2],callback_data:"settings:home"},{text:b[3],callback_data:"support:home"}],[{text:b[4],callback_data:"menu:language"}]]);
+  return inline([[{text:b[0],callback_data:"service:oxide",style:"success"}],[{text:b[1],callback_data:"channel:add",style:"success"}],[{text:b[2],callback_data:"settings:home",style:"primary"},{text:b[3],callback_data:"support:home",style:"danger"}],[{text:b[4],callback_data:"menu:language",style:"primary"}]]);
 }
 function homeText(lang){
   const x={

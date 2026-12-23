@@ -208,7 +208,10 @@ async function ensureSupportTables(env) {
  await env.DB.prepare("CREATE TABLE IF NOT EXISTS support_messages (admin_message_id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, user_chat_id INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
 }
 function adminKeyboard() {
- return inline([[{text:"⬅️ تحديث لوحة المدير",callback_data:"admin:home"}]]);
+ return inline([
+  [{text:"📢 نشر OXIDE 1.25.12131b",callback_data:"admin:publish_latest",style:"success"}],
+  [{text:"⬅️ تحديث لوحة المدير",callback_data:"admin:home"}]
+ ]);
 }
 async function adminPanel(env, chat) {
  const users = await env.DB.prepare("SELECT COUNT(*) AS total FROM users").first();
@@ -219,9 +222,40 @@ async function adminPanel(env, chat) {
   "👥 المستخدمون: " + (users?.total ?? 0),
   "📢 القنوات المسجلة: " + (channels?.total ?? 0),
   "",
-  "One central OXIDE package is uploaded once and distributed to all registered channels."
+  "📦 الإصدار 1.25.12131b جاهز للنشر في قناتك المسجلة فقط.",
+  "لن تتم إعادة رفع الملف إلى Yoto."
  ].join("\n");
  return send(env, chat, body, adminKeyboard());
+}
+async function publishLatestOxideForAdmin(env, adminId, chat) {
+ const version = "1.25.12131b";
+ await ensureIngestTables(env);
+ const job = await env.DB.prepare("SELECT * FROM oxide_uploads WHERE version=? AND status='complete' ORDER BY created_at DESC LIMIT 1").bind(version).first();
+ if (!job) return send(env, chat, "❌ لم يتم العثور على إصدار مكتمل: " + version);
+ const saved = await env.DB.prepare("SELECT url FROM oxide_user_yoto_links WHERE upload_id=? AND user_id=?").bind(job.upload_id, adminId).first().catch(()=>null);
+ const central = saved?.url ? saved : await env.DB.prepare("SELECT url FROM oxide_yoto_links WHERE upload_id=?").bind(job.upload_id).first().catch(()=>null);
+ if (!central?.url || !/^https:\/\//i.test(central.url)) return send(env, chat, "❌ رابط Yoto المحفوظ غير موجود. لم يتم رفع أي ملف.");
+ const channels = await env.DB.prepare("SELECT * FROM channels WHERE user_id=? AND publishing_enabled!=0 ORDER BY id").bind(adminId).all();
+ const targets = channels.results || [];
+ if (!targets.length) return send(env, chat, "⚠️ لا توجد قناة نشطة مسجلة في حسابك.");
+ let published = 0, skipped = 0;
+ for (const channel of targets) {
+  await env.DB.prepare("INSERT OR IGNORE INTO oxide_channel_deliveries(upload_id,user_id,channel_id,status) VALUES(?,?,?,'pending')").bind(job.upload_id,adminId,channel.id).run();
+  const prior = await env.DB.prepare("SELECT status FROM oxide_channel_deliveries WHERE upload_id=? AND user_id=? AND channel_id=?").bind(job.upload_id,adminId,channel.id).first();
+  if (prior?.status === "published") { skipped++; continue; }
+  const post = buildOxidePost(job.version,job.notes,central.url,channel.extra_text,channel.post_template);
+  let result;
+  if (channel.image_file_id && post.length <= 1024) {
+   result = await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:channel.image_file_id,caption:post,parse_mode:"HTML"});
+  } else {
+   if (channel.image_file_id) await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:channel.image_file_id}).catch(()=>null);
+   result = await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.chat_id,text:post,parse_mode:"HTML",disable_web_page_preview:false});
+  }
+  if (!result?.ok) throw new Error(result?.description || "Telegram publish failed");
+  await env.DB.prepare("UPDATE oxide_channel_deliveries SET status='published' WHERE upload_id=? AND user_id=? AND channel_id=?").bind(job.upload_id,adminId,channel.id).run();
+  published++;
+ }
+ return send(env,chat,"✅ اكتمل النشر.\n📦 الإصدار: "+version+"\n📢 القنوات التي نُشر فيها: "+published+"\n⏭️ تم تجاوز المنشورات السابقة: "+skipped+"\n☁️ لم تتم إعادة رفع الملف إلى Yoto.");
 }
 async function processUpdate(update,env){
  const msg=update.message,cb=update.callback_query;
@@ -394,6 +428,10 @@ async function processUpdate(update,env){
   if(data.startsWith("setting:text:")||data==="settings:template"){const channelId=data.startsWith("setting:text:")?Number(data.split(":")[2]):null;await env.DB.prepare("UPDATE users SET state='edit_template',state_data=? WHERE user_id=?").bind(channelId?String(channelId):null,id).run();return replaceScreen(env,chat,cb.message,t.template);}
   if(data.startsWith("setting:image:")||data==="settings:image"){const channelId=data.startsWith("setting:image:")?Number(data.split(":")[2]):null;await env.DB.prepare("UPDATE users SET state='edit_image',state_data=? WHERE user_id=?").bind(channelId?String(channelId):null,id).run();return replaceScreen(env,chat,cb.message,t.photo,inline([[{text:t.skip,callback_data:"setup:image_skip"}]]));}
   if(data==="settings:add_channel"){await env.DB.prepare("UPDATE users SET state='add_channel',state_data='ANDROID' WHERE user_id=?").bind(id).run();return replaceScreen(env,chat,cb.message,t.botok);}
+  if(data==="admin:publish_latest"){
+   if(!env.ADMIN_ID||String(id)!==String(env.ADMIN_ID))return replaceScreen(env,chat,cb.message,"⛔ Not authorized.");
+   return publishLatestOxideForAdmin(env,id,chat);
+  }
   if(data==="admin:home"||data==="yoto:me"||data==="yoto:balance"||data==="yoto:bots"||data==="yoto:create"){
    if(!env.ADMIN_ID||String(id)!==String(env.ADMIN_ID))return replaceScreen(env,chat,cb.message,"⛔ Not authorized.");
    return adminPanel(env,chat);

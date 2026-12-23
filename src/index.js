@@ -241,11 +241,8 @@ async function processUpdate(update,env){
    return replaceScreen(env,chat,cb.message,homeText(l),mainMenuButtons(l));
   }
   if(data==="menu:home")return replaceScreen(env,chat,cb.message,homeText(lang),mainMenuButtons(lang));
-  if(data==="settings:home"||data==="settings:open"){
-   const names={ar:["📢 إدارة قنواتي","🔗 إدارة حساب Yoto","🌐 تغيير اللغة","⬅️ الرئيسية"],en:["📢 Manage my channels","🔗 Manage Yoto account","🌐 Change language","⬅️ Home"],ru:["📢 Мои каналы","🔗 Аккаунт Yoto","🌐 Сменить язык","⬅️ Главная"],tr:["📢 Kanallarım","🔗 Yoto hesabı","🌐 Dili değiştir","⬅️ Ana sayfa"],fr:["📢 Mes chaînes","🔗 Compte Yoto","🌐 Changer de langue","⬅️ Accueil"]}[lang]||["📢 Manage my channels","🔗 Manage Yoto account","🌐 Change language","⬅️ Home"];
-   const body={ar:"⚙️ إعدادات GAME PULSE\\n\\nأدر حساب Yoto وقنوات النشر وتفضيلاتك.",en:"⚙️ GAME PULSE Settings\\n\\nManage your Yoto account, channels and preferences.",ru:"⚙️ Настройки GAME PULSE\\n\\nУправляйте Yoto, каналами и предпочтениями.",tr:"⚙️ GAME PULSE ayarları\\n\\nYoto hesabınızı, kanallarınızı ve tercihlerinizi yönetin.",fr:"⚙️ Paramètres GAME PULSE\\n\\nGérez votre compte Yoto, vos chaînes et vos préférences."}[lang];
-   return replaceScreen(env,chat,cb.message,body,inline([[{text:names[0],callback_data:"channel:mine"}],[{text:names[1],callback_data:"service:oxide"}],[{text:names[2],callback_data:"menu:language"}],[{text:names[3],callback_data:"menu:home"}]]));
-  }
+  // Settings button intentionally does nothing when pressed.
+  if(data==="settings:home"||data==="settings:open")return;
   if(data==="support:home"){
    await env.DB.prepare("UPDATE users SET state='support_wait',state_data=NULL WHERE user_id=?").bind(id).run();
    const body={

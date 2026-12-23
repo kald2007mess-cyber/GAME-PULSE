@@ -433,10 +433,14 @@ async function processUpdate(update,env){
    await yotoGetMe(env,text);
    const encrypted=await encryptYotoKey(env,text);await ensureYotoTables(env);
    await env.DB.prepare("INSERT INTO yoto_accounts(user_id,encrypted_key,bot_id) VALUES(?,?,NULL) ON CONFLICT(user_id) DO UPDATE SET encrypted_key=excluded.encrypted_key,bot_id=NULL,connected_at=CURRENT_TIMESTAMP").bind(id,encrypted).run();
-   const bots=await yotoListBots(env,text),list=Array.isArray(bots.bots)?bots.bots:[];
-   if(!list.length)return send(env,chat,t.nobots);
-   const rows=list.map(bot=>[{text:"🤖 "+(bot.username?"@"+bot.username:"Yoto storage")+" · "+bot.bot_id,callback_data:"yoto:select:"+bot.bot_id}]);
-   return send(env,chat,t.bots,inline(rows));
+   await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();
+   const connected={
+    ar:"تم ربط حسابك Yoto بنجاح ✅",
+    en:"Your Yoto account has been connected successfully ✅",
+    ru:"Ваш аккаунт Yoto успешно подключён ✅",
+    tr:"Yoto hesabınız başarıyla bağlandı ✅"
+   };
+   return send(env,chat,connected[lang]||connected.en,inline([[{text:TXT[lang]?.back||TXT.en.back,callback_data:"menu:home",style:"primary"}]]));
   }catch(e){return send(env,chat,t.keybad);}
  }
  if(u.state==="add_channel"&&text){

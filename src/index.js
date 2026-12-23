@@ -146,7 +146,7 @@ async function channelUserMenu(env,chat,id,lang,editMessage=null){
  const body=ar?"📢 إضافة قناة Telegram\n\nلربط قناتك مع GAME PULSE:\n\n1️⃣ أضف @GAMEPULSE_VIPBOT إلى قناتك كمشرف.\n2️⃣ امنحه صلاحية نشر الرسائل.\n3️⃣ أرسل رابط القناة أو اسم المستخدم هنا.\n\n🔒 سيتم التحقق من صلاحيات البوت قبل ربط القناة.":ru?"📢 Добавить канал Telegram\n\nЧтобы подключить канал к GAME PULSE:\n\n1️⃣ Добавьте @GAMEPULSE_VIPBOT в канал как администратора.\n2️⃣ Разрешите ему публиковать сообщения.\n3️⃣ Отправьте сюда ссылку или @username канала.\n\n🔒 Перед подключением бот проверит права.":tr?"📢 Telegram kanalı ekle\n\nKanalınızı GAME PULSE'a bağlamak için:\n\n1️⃣ @GAMEPULSE_VIPBOT botunu kanalınıza yönetici olarak ekleyin.\n2️⃣ Mesaj gönderme izni verin.\n3️⃣ Kanal bağlantısını veya @username bilgisini buraya gönderin.\n\n🔒 Bağlantıdan önce bot izinleri doğrulanır.":"📢 Add a Telegram channel\n\nTo connect your channel to GAME PULSE:\n\n1️⃣ Add @GAMEPULSE_VIPBOT to your channel as an administrator.\n2️⃣ Grant permission to post messages.\n3️⃣ Send the channel link or @username here.\n\n🔒 Bot permissions will be verified before connecting.";
  const rows=[];
  for(const ch of q.results||[]){
-  const title=ch.username?"@"+ch.username:(ch.title||"Telegram channel");
+  const title=ch.title||(ch.username?"@"+ch.username:"Telegram channel");
   rows.push([{text:"📢 "+title,callback_data:"channel:info:"+ch.id,style:"success"}]);
  }
  rows.push([{text:ar?"➕ ربط قناة جديدة":ru?"➕ Добавить канал":tr?"➕ Yeni kanal ekle":"➕ Connect a new channel",callback_data:"channel:add_new",style:"success"}]);

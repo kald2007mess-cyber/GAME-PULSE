@@ -353,11 +353,6 @@ async function processUpdate(update,env){
   return c?channelSettings(env,chat,id,c.id,lang):send(env,chat,t.done);
  }
 }
-function homeText(lang){
- const x={en:"Welcome to GAME PULSE! 👋\n\nYour smart place to follow game releases, discover beta versions, and get download links.\n\n🚀 Discover the latest updates.\n🎮 Follow your favorite games.\n🔔 Receive release notifications.\n📦 Get trusted download links.",ru:"Добро пожаловать в GAME PULSE! 👋\n\nСледите за обновлениями игр, бета-версиями и ссылками на скачивание.",ar:"أهلاً بك في GAME PULSE! 👋\n\nمنصتك الذكية لمتابعة تحديثات الألعاب وإدارة نشرها تلقائياً.\n\n🚀 اكتشف أحدث إصدارات الألعاب.\n🎮 تابع ألعابك المفضلة.\n🧪 اكتشف النسخ التجريبية الجديدة.\n🔔 استقبل إشعارات التحديثات فور صدورها.\n📦 احصل على روابط تنزيل مباشرة وموثوقة.\n🤖 دع GAME PULSE يتولى مهامك تلقائياً.\n🌙 استمتع بخدماته حتى عندما تكون غير متصل!",tr:"GAME PULSE'a hoş geldiniz! 👋\n\nOyun güncellemelerini takip edin, beta sürümlerini keşfedin ve indirme bağlantılarına ulaşın."};
- return x[lang]||x.en;
-}
-
 const INGEST_PART_BYTES = 8 * 1024 * 1024;
 async function ensureIngestTables(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS oxide_uploads (upload_id TEXT PRIMARY KEY, filename TEXT NOT NULL, file_size INTEGER NOT NULL, version TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', part_size INTEGER NOT NULL, parts INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'receiving', download_token TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();

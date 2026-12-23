@@ -311,7 +311,6 @@ async function previewCurrentBeta(env,chat,id,lang){
   const prior=await env.DB.prepare("SELECT status FROM oxide_channel_deliveries WHERE upload_id=? AND user_id=? AND channel_id=?").bind(job.upload_id,id,c.id).first();
   if(prior?.status==="published")skipped++;
  }
- if(skipped===targets.length)return send(env,chat,lang==="ar"?"✅ هذا الإصدار منشور مسبقاً في جميع قنواتك. لن يتم تكرار المنشور.":lang==="ru"?"✅ Эта версия уже опубликована во всех ваших каналах. Повторной публикации не будет.":"✅ This version is already published in all your channels. It will not be duplicated.");
  const account=await yotoAccount(env,id);
  let storageUserId=id;
  if(account){
@@ -331,7 +330,7 @@ async function previewCurrentBeta(env,chat,id,lang){
  const body=post+"\n\n📢 "+(lang==="ar"?"القنوات التي ستستقبل المنشور: ":"Channels to receive this post: ")+(targets.length-skipped)+"\n⏭️ "+(lang==="ar"?"سيتم تجاوز القنوات المنشور فيها مسبقاً: ":"Already published channels will be skipped: ")+skipped;
  const prior=await env.DB.prepare("SELECT ui_message_id FROM users WHERE user_id=?").bind(chat).first().catch(()=>null);
  if(prior?.ui_message_id)await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:prior.ui_message_id}).catch(()=>null);
- const rows=[[{text:"قبول ✅🔵",callback_data:"beta:accept:"+job.upload_id,style:"primary"}],[{text:"إلغاء ❎ 🔴",callback_data:"beta:cancel",style:"danger"}]];
+ const rows=[[{text:"قبول ✅🟢",callback_data:"beta:accept:"+job.upload_id,style:"success"}],[{text:"إلغاء ❎ 🔴",callback_data:"beta:cancel",style:"danger"}]];
  let result;
  if(body.length<=1024){
   result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:OXIDE_UPDATE_IMAGE_URL,caption:body,parse_mode:"HTML",reply_markup:inline(rows)});

@@ -205,6 +205,27 @@ async function channelSettings(env,chat,id,channelId,lang){
  }
  return send(env,chat,body,inline(rows));
 }
+async function settingsMenu(env,chat,id,lang){
+ const ar=lang==="ar",ru=lang==="ru",tr=lang==="tr";
+ const title=ar?"⚙️ الإعدادات":ru?"⚙️ Настройки":tr?"⚙️ Ayarlar":"⚙️ Settings";
+ const auto=ar?"🔵 النشر التلقائي":ru?"🔵 Автоматическая публикация":tr?"🔵 Otomatik yayın":"🔵 Automatic publishing";
+ const back=ar?"⬅️ رجوع":ru?"⬅️ Назад":tr?"⬅️ Geri":"⬅️ Back";
+ return send(env,chat,title,inline([[{text:auto,callback_data:"settings:auto",style:"primary"}],[{text:back,callback_data:"menu:home"}]]));
+}
+async function automaticPublishingSettings(env,chat,id,lang){
+ const ar=lang==="ar",ru=lang==="ru",tr=lang==="tr";
+ const account=await yotoAccount(env,id);
+ const channels=await env.DB.prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN publishing_enabled IS NULL OR publishing_enabled<>0 THEN 1 ELSE 0 END) AS enabled FROM channels WHERE user_id=?").bind(id).first();
+ const yotoOn=!!(account?.encrypted_key&&account?.bot_id&&account.status!=="paused");
+ const channelOn=Number(channels?.enabled||0)>0;
+ const yotoLabel=ar?"حساب Yoto":ru?"Аккаунт Yoto":tr?"Yoto hesabı":"Yoto account";
+ const channelLabel=ar?"القناة":ru?"Канал":tr?"Kanal":"Channel";
+ const on=ar?"🟢 ON":ru?"🟢 ON":tr?"🟢 ON":"🟢 ON";
+ const off=ar?"🔴 OFF":ru?"🔴 OFF":tr?"🔴 OFF":"🔴 OFF";
+ const back=ar?"⬅️ رجوع":ru?"⬅️ Назад":tr?"⬅️ Geri":"⬅️ Back";
+ const body=ar?"🔵 إعدادات النشر التلقائي\n\nحالة حساب Yoto والقنوات المرتبطة بك:":ru?"🔵 Настройки автоматической публикации\n\nСтатус Yoto и ваших каналов:":tr?"🔵 Otomatik yayın ayarları\n\nYoto ve kanallarınızın durumu:":"🔵 Automatic publishing settings\n\nYoto and your channels status:";
+ return send(env,chat,body,inline([[{text:(yotoOn?on:off)+"  "+yotoLabel,callback_data:"settings:auto",style:yotoOn?"success":"danger"}],[{text:(channelOn?on:off)+"  "+channelLabel,callback_data:"settings:auto",style:channelOn?"success":"danger"}],[{text:back,callback_data:"settings:open"}]]));
+}
 async function ensureSupportTables(env) {
  await env.DB.prepare("CREATE TABLE IF NOT EXISTS support_messages (admin_message_id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, user_chat_id INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
 }
@@ -277,8 +298,8 @@ async function processUpdate(update,env){
    return replaceScreen(env,chat,cb.message,homeText(l),mainMenuButtons(l));
   }
   if(data==="menu:home")return replaceScreen(env,chat,cb.message,homeText(lang),mainMenuButtons(lang));
-  // Settings button intentionally does nothing when pressed.
-  if(data==="settings:home"||data==="settings:open")return;
+  if(data==="settings:home"||data==="settings:open")return settingsMenu(env,chat,id,lang);
+  if(data==="settings:auto")return automaticPublishingSettings(env,chat,id,lang);
   if(data==="support:home"){
    await env.DB.prepare("UPDATE users SET state='support_wait',state_data=NULL WHERE user_id=?").bind(id).run();
    const body={

@@ -94,7 +94,7 @@ function mainMenuButtons(lang){
     tr:["🔗 Yoto hesabı ekle","📢 Kanal ekle","⚙️ Ayarlar","🆘 Destek ve yardım","🌐 Dil"]
   };
   const b=labels[lang]||labels.en;
-  return inline([[{text:b[0],callback_data:"service:oxide",style:"success"}],[{text:b[1],callback_data:"channel:add",style:"success"}],[{text:b[2],callback_data:"settings:home",style:"primary"},{text:b[3],callback_data:"support:home",style:"danger"}],[{text:b[4],callback_data:"menu:language",style:"primary"}]]);
+  return inline([[{text:b[0],callback_data:"service:oxide",style:"success"}],[{text:b[1],callback_data:"channel:add",style:"success"}],[{text:b[2],callback_data:"settings:home",style:"primary"},{text:b[3],callback_data:"support:home",style:"primary"}],[{text:b[4],callback_data:"menu:language",style:"danger"}]]);
 }
 function homeText(lang){
   const x={

@@ -140,6 +140,20 @@ async function channelMenu(env,chat,id,lang){
  const storage=row?.bot_id?"🤖 "+row.bot_id:(ar?"⚠️ لم يتم اختيار بوت تخزين":ru?"⚠️ Бот хранения не выбран":tr?"⚠️ Depolama botu seçilmedi":"⚠️ No storage bot selected");
  return send(env,chat,heading+"\n"+storage,inline(rows));
 }
+async function channelUserMenu(env,chat,id,lang,editMessage=null){
+ const q=await env.DB.prepare("SELECT id,title,username,publishing_enabled FROM channels WHERE user_id=? ORDER BY id DESC").bind(id).all();
+ const ar=lang==="ar",ru=lang==="ru",tr=lang==="tr";
+ const body=ar?"📢 إضافة قناة Telegram\n\nلربط قناتك مع GAME PULSE:\n\n1️⃣ أضف @GAMEPULSE_VIPBOT إلى قناتك كمشرف.\n2️⃣ امنحه صلاحية نشر الرسائل.\n3️⃣ أرسل رابط القناة أو اسم المستخدم هنا.\n\n🔒 سيتم التحقق من صلاحيات البوت قبل ربط القناة.":ru?"📢 Добавить канал Telegram\n\nЧтобы подключить канал к GAME PULSE:\n\n1️⃣ Добавьте @GAMEPULSE_VIPBOT в канал как администратора.\n2️⃣ Разрешите ему публиковать сообщения.\n3️⃣ Отправьте сюда ссылку или @username канала.\n\n🔒 Перед подключением бот проверит права.":tr?"📢 Telegram kanalı ekle\n\nKanalınızı GAME PULSE'a bağlamak için:\n\n1️⃣ @GAMEPULSE_VIPBOT botunu kanalınıza yönetici olarak ekleyin.\n2️⃣ Mesaj gönderme izni verin.\n3️⃣ Kanal bağlantısını veya @username bilgisini buraya gönderin.\n\n🔒 Bağlantıdan önce bot izinleri doğrulanır.":"📢 Add a Telegram channel\n\nTo connect your channel to GAME PULSE:\n\n1️⃣ Add @GAMEPULSE_VIPBOT to your channel as an administrator.\n2️⃣ Grant permission to post messages.\n3️⃣ Send the channel link or @username here.\n\n🔒 Bot permissions will be verified before connecting.";
+ const rows=[];
+ for(const ch of q.results||[]){
+  const title=ch.username?"@"+ch.username:(ch.title||"Telegram channel");
+  rows.push([{text:"📢 "+title,callback_data:"channel:info:"+ch.id,style:"success"}]);
+ }
+ rows.push([{text:ar?"➕ ربط قناة جديدة":ru?"➕ Добавить канал":tr?"➕ Yeni kanal ekle":"➕ Connect a new channel",callback_data:"channel:add_new",style:"success"}]);
+ rows.push([{text:(TXT[lang]||TXT.en).back,callback_data:"menu:home"}]);
+ const markup=inline(rows);
+ return editMessage?replaceScreen(env,chat,editMessage,body,markup):send(env,chat,body,markup);
+}
 async function myChannelsMenu(env,chat,id,lang){
  const q=await env.DB.prepare("SELECT id,chat_id,title,username,publishing_enabled FROM channels WHERE user_id=? ORDER BY id DESC").bind(id).all();
  const ar=lang==="ar",ru=lang==="ru",tr=lang==="tr";
@@ -315,13 +329,37 @@ async function processUpdate(update,env){
    rows.push([{text:lang==="ar"?"↩️ العودة":lang==="ru"?"↩️ Назад":lang==="tr"?"↩️ Geri":"↩️ Back",callback_data:"channel:mine"}]);
    return replaceScreen(env,chat,cb.message,lang==="ar"?"اختر القناة التي تريد تعديل منشورها:":lang==="ru"?"Выберите канал для редактирования публикации:":lang==="tr"?"Gönderisini düzenlemek istediğiniz kanalı seçin:":"Choose the channel whose post you want to edit:",inline(rows));
   }
+  if(data.startsWith("channel:info:")){
+   const channelId=Number(data.split(":")[2]);
+   const ch=await env.DB.prepare("SELECT * FROM channels WHERE id=? AND user_id=?").bind(channelId,id).first();
+   if(!ch)return channelUserMenu(env,chat,id,lang,cb.message);
+   const ar=lang==="ar",ru=lang==="ru",tr=lang==="tr";
+   const status=ch.publishing_enabled===0?(ar?"⏸ متوقفة":ru?"⏸ Приостановлена":tr?"⏸ Duraklatıldı":"⏸ Paused"):(ar?"🟢 نشطة":ru?"🟢 Активен":tr?"🟢 Etkin":"🟢 Active");
+   const body=(ar?"📢 معلومات القناة":ru?"📢 Информация о канале":tr?"📢 Kanal bilgileri":"📢 Channel information")+"\n\n🏷 "+(ch.title||"Telegram channel")+"\n🔗 "+(ch.username?"@"+ch.username:ch.chat_id)+"\n📡 "+(ar?"حالة النشر: ":ru?"Публикация: ":tr?"Yayın durumu: ":"Publishing: ")+status;
+   const toggle=ch.publishing_enabled===0?(ar?"🟢 استئناف النشر":ru?"🟢 Возобновить":tr?"🟢 Yayını sürdür":"🟢 Resume publishing"):(ar?"🟢 توقيف النشر":ru?"🟢 Приостановить":tr?"🟢 Yayını duraklat":"🟢 Pause publishing");
+   const del=ar?"🔴 حذف القناة":ru?"🔴 Удалить канал":tr?"🔴 Kanalı sil":"🔴 Delete channel";
+   return replaceScreen(env,chat,cb.message,body,inline([[{text:toggle,callback_data:"channel:toggle:"+channelId,style:"success"}],[{text:del,callback_data:"channel:delete:"+channelId,style:"danger"}],[{text:ar?"↩️ العودة":ru?"↩️ Назад":tr?"↩️ Geri":"↩️ Back",callback_data:"channel:add"}]]));
+  }
+  if(data.startsWith("channel:delete:")){
+   const channelId=Number(data.split(":")[2]);
+   const ch=await env.DB.prepare("SELECT id,title FROM channels WHERE id=? AND user_id=?").bind(channelId,id).first();
+   if(!ch)return channelUserMenu(env,chat,id,lang,cb.message);
+   const prompt=lang==="ar"?"⚠️ هل تريد حذف القناة "+ch.title+" من GAME PULSE؟":lang==="ru"?"⚠️ Удалить канал "+ch.title+" из GAME PULSE?":lang==="tr"?"⚠️ "+ch.title+" kanalını GAME PULSE'tan silmek istiyor musunuz?":"⚠️ Delete "+ch.title+" from GAME PULSE?";
+   return replaceScreen(env,chat,cb.message,prompt,inline([[{text:lang==="ar"?"🔴 نعم، احذف القناة":lang==="ru"?"🔴 Да, удалить":lang==="tr"?"🔴 Evet, sil":"🔴 Yes, delete",callback_data:"channel:delete_confirm:"+channelId,style:"danger"}],[{text:(TXT[lang]||TXT.en).back,callback_data:"channel:info:"+channelId}]]));
+  }
+  if(data.startsWith("channel:delete_confirm:")){
+   const channelId=Number(data.split(":")[2]);
+   await env.DB.prepare("DELETE FROM channels WHERE id=? AND user_id=?").bind(channelId,id).run();
+   return channelUserMenu(env,chat,id,lang,cb.message);
+  }
   if(data.startsWith("channel:open:"))return channelSettings(env,chat,id,Number(data.split(":")[2]),lang);
   if(data.startsWith("channel:toggle:")){
    const channelId=Number(data.split(":")[2]);
    await env.DB.prepare("UPDATE channels SET publishing_enabled=CASE WHEN publishing_enabled=0 THEN 1 ELSE 0 END WHERE id=? AND user_id=?").bind(channelId,id).run();
    return channelSettings(env,chat,id,channelId,lang);
   }
-  if(data==="channel:add"||data==="settings:add_channel"){
+  if(data==="channel:add")return channelUserMenu(env,chat,id,lang,cb.message);
+  if(data==="channel:add_new"||data==="settings:add_channel"){
    await env.DB.prepare("UPDATE users SET state='add_channel',state_data='ANDROID' WHERE user_id=?").bind(id).run();
    const prompt=lang==="ar"?"📢 ربط قناة للنشر التلقائي\n\n1️⃣ أضف @GAMEPULSE_VIPBOT إلى قناتك كمشرف.\n2️⃣ امنحه صلاحية نشر الرسائل.\n3️⃣ أرسل رابط القناة أو اسم المستخدم.\n\nمثال: @MyGamingChannel أو https://t.me/MyGamingChannel\n\n🔒 لن تتم إضافة القناة إلا بعد التحقق من صلاحيات البوت.":lang==="ru"?"📢 Подключение канала\n\n1️⃣ Добавьте @GAMEPULSE_VIPBOT в канал как администратора.\n2️⃣ Разрешите публикацию сообщений.\n3️⃣ Отправьте ссылку или @username канала.\n\nПример: @MyGamingChannel или https://t.me/MyGamingChannel\n\n🔒 Канал будет добавлен только после проверки прав.":lang==="tr"?"📢 Kanal bağlama\n\n1️⃣ @GAMEPULSE_VIPBOT botunu kanalınıza yönetici olarak ekleyin.\n2️⃣ Mesaj gönderme izni verin.\n3️⃣ Kanal bağlantısını veya @username gönderin.\n\nÖrnek: @MyGamingChannel veya https://t.me/MyGamingChannel\n\n🔒 Kanal yalnızca izinler doğrulandıktan sonra eklenir.":"📢 Connect a publishing channel\n\n1️⃣ Add @GAMEPULSE_VIPBOT to your channel as an administrator.\n2️⃣ Grant permission to post messages.\n3️⃣ Send the channel link or @username.\n\nExample: @MyGamingChannel or https://t.me/MyGamingChannel\n\n🔒 The channel is added only after permissions are verified.";
    return replaceScreen(env,chat,cb.message,prompt);

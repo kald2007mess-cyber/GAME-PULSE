@@ -4,7 +4,7 @@ import {
   yotoUploadAndPublish
 } from "./yoto.js";
 
-const LANGS = ["en", "ru", "ar", "tr", "fr"];
+const LANGS = ["en", "ru", "ar", "tr"];
 
 async function ensureYotoTables(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS yoto_accounts (user_id INTEGER PRIMARY KEY, encrypted_key TEXT NOT NULL, bot_id TEXT, connected_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
@@ -85,21 +85,25 @@ async function replaceScreen(env,chat,oldMessage,text,markup){
  return send(env,chat,text,markup);
 }
 function inline(rows){return {inline_keyboard:rows};}
-function langButtons(){return inline([[{text:"🇺🇸 English",callback_data:"lang:en"}],[{text:"🇷🇺 Русский",callback_data:"lang:ru"}],[{text:"🇩🇿 العربية",callback_data:"lang:ar"}],[{text:"🇹🇷 Türkçe",callback_data:"lang:tr"}],[{text:"🇫🇷 Français",callback_data:"lang:fr"}]]);}
+function langButtons(){return inline([[{text:"🇺🇸 English",callback_data:"lang:en"}],[{text:"🇷🇺 Русский",callback_data:"lang:ru"}],[{text:"🇩🇿 العربية",callback_data:"lang:ar"}],[{text:"🇹🇷 Türkçe",callback_data:"lang:tr"}]]);}
 function mainMenuButtons(lang){
- const labels={en:["🔗 Connect Yoto 🟣","📢 Connect channel 🟣","⚙️ Settings 🟢","🆘 Support & Help 🔴","🌐 Language 🔵"],ru:["🔗 Подключить Yoto 🟣","📢 Подключить канал 🟣","⚙️ Настройки 🟢","🆘 Поддержка 🔴","🌐 Язык 🔵"],ar:["🔗 ربط حساب Yoto 🟣","📢 ربط قناة 🟣","⚙️ إعدادات 🟢","🆘 الدعم والمساعدة 🔴","🌐 اللغة 🔵"],tr:["🔗 Yoto hesabını bağla 🟣","📢 Kanal bağla 🟣","⚙️ Ayarlar 🟢","🆘 Destek ve yardım 🔴","🌐 Dil 🔵"],fr:["🔗 Connecter Yoto 🟣","📢 Connecter une chaîne 🟣","⚙️ Paramètres 🟢","🆘 Assistance 🔴","🌐 Langue 🔵"]};
- const b=labels[lang]||labels.en;
- return inline([[{text:b[0],callback_data:"service:oxide"}],[{text:b[1],callback_data:"channel:add"}],[{text:b[2],callback_data:"settings:home"},{text:b[3],callback_data:"support:home"}],[{text:b[4],callback_data:"menu:language"}]]);
+  const labels={
+    en:["🔗 Add Yoto account","📢 Add channel","⚙️ Settings","🆘 Support & Help","🌐 Language"],
+    ru:["🔗 Добавить аккаунт Yoto","📢 Добавить канал","⚙️ Настройки","🆘 Поддержка и помощь","🌐 Язык"],
+    ar:["🔗 إضافة حساب Yoto","📢 إضافة قناة","⚙️ الإعدادات","🆘 الدعم والمساعدة","🌐 اللغة"],
+    tr:["🔗 Yoto hesabı ekle","📢 Kanal ekle","⚙️ Ayarlar","🆘 Destek ve yardım","🌐 Dil"]
+  };
+  const b=labels[lang]||labels.en;
+  return inline([[{text:b[0],callback_data:"service:oxide"}],[{text:b[1],callback_data:"channel:add"}],[{text:b[2],callback_data:"settings:home"},{text:b[3],callback_data:"support:home"}],[{text:b[4],callback_data:"menu:language"}]]);
 }
 function homeText(lang){
- const x={
- en:"⚡ WELCOME TO GAME PULSE\\n\\nYour all-in-one platform for Yoto and Telegram channel management!\\n\\n🚀 Connect your Yoto account, link your channels, and automate your file distribution.\\n\\n📦 Upload, organize, and publish your files with ease.\\n\\n🌙 WORKS WHILE YOU SLEEP — EVEN WHEN YOU ARE OFFLINE!\\nOnce configured, GAME PULSE keeps your cloud automation running around the clock.\\n\\n🔐 Simple • Smart • Secure\\nGAME PULSE — Your Distribution Never Sleeps!",
- ru:"⚡ ДОБРО ПОЖАЛОВАТЬ В GAME PULSE\\n\\nПлатформа для управления Yoto и каналами Telegram!\\n\\n🚀 Подключите аккаунт Yoto и каналы, автоматизируйте распространение файлов.\\n\\n📦 Загружайте, организуйте и публикуйте файлы легко.\\n\\n🌙 РАБОТАЕТ, ПОКА ВЫ СПИТЕ — ДАЖЕ КОГДА ВЫ НЕ В СЕТИ!\\nПосле настройки облачная автоматизация работает круглосуточно.\\n\\n🔐 Просто • Умно • Надёжно\\nGAME PULSE — Ваше распространение не спит!",
- ar:"⚡ مرحبًا بك في GAME PULSE\\n\\nمنصتك المتكاملة لإدارة حساب Yoto وقنوات Telegram!\\n\\n🚀 اربط حساب Yoto الخاص بك، وأضف قنواتك، ودع GAME PULSE يتولى إدارة عمليات رفع ملفاتك ونشرها تلقائيًا.\\n\\n📦 ارفع ملفاتك، نظّم إصداراتك، وشارك روابط التحميل بكل سهولة.\\n\\n🌙 يعمل حتى وأنت نائم أو غير متصل!\\nبمجرد إعداد حسابك وقنواتك، تواصل خدمات GAME PULSE السحابية تنفيذ مهامك تلقائيًا على مدار الساعة، دون الحاجة إلى بقائك متصلًا.\\n\\n🔐 سهولة • ذكاء • أمان • أتمتة\\nGAME PULSE — توزيعك لا ينام! ⚡",
- tr:"⚡ GAME PULSE'A HOŞ GELDİNİZ\\n\\nYoto hesabınızı ve Telegram kanallarınızı yönetin!\\n\\n🚀 Yoto hesabınızı bağlayın, kanallarınızı ekleyin ve dosya dağıtımını otomatikleştirin.\\n\\n📦 Dosyalarınızı kolayca yükleyin ve yayınlayın.\\n\\n🌙 SİZ UYURKEN BİLE ÇALIŞIR — ÇEVRİMDIŞIYKEN DE!\\nBulut otomasyonu günün her saati çalışmaya devam eder.\\n\\n🔐 Basit • Akıllı • Güvenli\\nGAME PULSE — Dağıtımınız asla uyumaz!",
- fr:"⚡ BIENVENUE SUR GAME PULSE\\n\\nVotre plateforme pour gérer Yoto et vos chaînes Telegram !\\n\\n🚀 Connectez votre compte Yoto, ajoutez vos chaînes et automatisez la distribution de vos fichiers.\\n\\n📦 Téléversez, organisez et publiez vos fichiers facilement.\\n\\n🌙 FONCTIONNE PENDANT QUE VOUS DORMEZ — MÊME HORS LIGNE !\\nUne fois configurée, l’automatisation cloud fonctionne 24 h/24.\\n\\n🔐 Simple • Intelligent • Sécurisé\\nGAME PULSE — Votre distribution ne dort jamais !"
- };
- return x[lang]||x.en;
+  const x={
+    en:"⚡ Welcome to GAME PULSE\n\nYour all-in-one platform for managing your Yoto account and Telegram channels!\n\n🚀 Connect your Yoto account, add your channels, and let GAME PULSE manage your file uploads and publishing automatically.\n\n📦 Upload files, organize versions, and share download links with ease.\n\n🌙 Works while you sleep or stay offline!\nOnce configured, GAME PULSE cloud services keep your tasks running automatically around the clock, without requiring you to stay connected.\n\n🔐 Simple • Smart • Secure • Automated\nGAME PULSE — Your distribution never sleeps! ⚡",
+    ru:"⚡ Добро пожаловать в GAME PULSE\n\nВаша универсальная платформа для управления аккаунтом Yoto и каналами Telegram!\n\n🚀 Подключите аккаунт Yoto, добавьте каналы и позвольте GAME PULSE автоматически управлять загрузкой и публикацией файлов.\n\n📦 Загружайте файлы, упорядочивайте версии и легко делитесь ссылками.\n\n🌙 Работает, пока вы спите или не в сети!\nПосле настройки облачные сервисы GAME PULSE выполняют задачи автоматически круглосуточно, даже когда вы не подключены.\n\n🔐 Просто • Умно • Безопасно • Автоматизировано\nGAME PULSE — Ваша дистрибуция не спит! ⚡",
+    ar:"⚡ مرحبًا بك في GAME PULSE\n\nمنصتك المتكاملة لإدارة حساب Yoto وقنوات Telegram!\n\n🚀 اربط حساب Yoto الخاص بك، وأضف قنواتك، ودع GAME PULSE يتولى إدارة عمليات رفع ملفاتك ونشرها تلقائيًا.\n\n📦 ارفع ملفاتك، نظّم إصداراتك، وشارك روابط التحميل بكل سهولة.\n\n🌙 يعمل حتى وأنت نائم أو غير متصل!\nبمجرد إعداد حسابك وقنواتك، تواصل خدمات GAME PULSE السحابية تنفيذ مهامك تلقائيًا على مدار الساعة، دون الحاجة إلى بقائك متصلًا.\n\n🔐 سهولة • ذكاء • أمان • أتمتة\nGAME PULSE — توزيعك لا ينام! ⚡",
+    tr:"⚡ GAME PULSE'a hoş geldiniz\n\nYoto hesabınızı ve Telegram kanallarınızı yönetmek için hepsi bir arada platformunuz!\n\n🚀 Yoto hesabınızı bağlayın, kanallarınızı ekleyin ve dosya yükleme ve yayınlama işlemlerini GAME PULSE'un otomatik yönetmesine izin verin.\n\n📦 Dosyalarınızı yükleyin, sürümlerinizi düzenleyin ve indirme bağlantılarını kolayca paylaşın.\n\n🌙 Siz uyurken veya çevrimdışıyken bile çalışır!\nKurulum tamamlandığında GAME PULSE bulut hizmetleri, bağlı olmanıza gerek kalmadan görevlerinizi günün her saati otomatik olarak yürütür.\n\n🔐 Kolay • Akıllı • Güvenli • Otomatik\nGAME PULSE — Dağıtımınız asla uyumaz! ⚡"
+  };
+  return x[lang]||x.en;
 }
 async function user(env,id){let r=await env.DB.prepare("SELECT * FROM users WHERE user_id=?").bind(id).first();if(!r){await env.DB.prepare("INSERT INTO users(user_id,language) VALUES(?,?)").bind(id,"").run();r={user_id:id,language:""};}return r;}
 async function home(env,chat,id,lang){

@@ -105,15 +105,17 @@ async function replaceScreen(env,chat,oldMessage,text,markup){
 }
 function inline(rows){return {inline_keyboard:rows};}
 function langButtons(){return inline([[{text:"🇺🇸 English",callback_data:"lang:en",style:"primary"}],[{text:"🇷🇺 Русский",callback_data:"lang:ru",style:"primary"}],[{text:"🇩🇿 العربية",callback_data:"lang:ar",style:"primary"}],[{text:"🇹🇷 Türkçe",callback_data:"lang:tr",style:"primary"}]]);}
-function mainMenuButtons(lang){
+async function mainMenuButtons(env,lang){
+  const latest=await env.DB.prepare("SELECT version FROM oxide_uploads WHERE status='complete' ORDER BY created_at DESC LIMIT 1").first().catch(()=>null);
+  const version=latest?.version||"—";
   const labels={
-    en:["🔗 Add Yoto account","📢 Add channel","⚙️ Settings","🆘 Support & Help","🌐 Language","🧪 BETA / Current version"],
-    ru:["🔗 Добавить аккаунт Yoto","📢 Добавить канал","⚙️ Настройки","🆘 Поддержка и помощь","🌐 Язык","🧪 BETA / Текущая версия"],
-    ar:["🔗 إضافة حساب Yoto","📢 إضافة قناة","⚙️ الإعدادات","🆘 الدعم والمساعدة","🌐 اللغة","🧪 BETA / الإصدار الحالي"],
-    tr:["🔗 Yoto hesabı ekle","📢 Kanal ekle","⚙️ Ayarlar","🆘 Destek ve yardım","🌐 Dil","🧪 BETA / Mevcut sürüm"]
+    en:["🔗 Add Yoto account","📢 Add channel","⚙️ Settings","🆘 Support & Help","🌐 Language",`🧪 BETA / ${version}`],
+    ru:["🔗 Добавить аккаунт Yoto","📢 Добавить канал","⚙️ Настройки","🆘 Поддержка и помощь","🌐 Язык",`🧪 BETA / ${version}`],
+    ar:["🔗 إضافة حساب Yoto","📢 إضافة قناة","⚙️ الإعدادات","🆘 الدعم والمساعدة","🌐 اللغة",`🧪 BETA / ${version}`],
+    tr:["🔗 Yoto hesabı ekle","📢 Kanal ekle","⚙️ Ayarlar","🆘 Destek ve yardım","🌐 Dil",`🧪 BETA / ${version}`]
   };
   const b=labels[lang]||labels.en;
-  return inline([[{text:b[0],callback_data:"service:oxide",style:"success"}],[{text:b[1],callback_data:"channel:add",style:"success"}],[{text:b[2],callback_data:"settings:open",style:"primary"},{text:b[3],callback_data:"support:home",style:"primary"}],[{text:b[4],callback_data:"menu:language",style:"danger"}],[{text:b[5],callback_data:"beta:current",style:"success"}]]);
+  return inline([[{text:b[0],callback_data:"service:oxide",style:"success"}],[{text:b[1],callback_data:"channel:add",style:"success"}],[{text:b[2],callback_data:"settings:open",style:"primary"},{text:b[3],callback_data:"support:home",style:"primary"}],[{text:b[4],callback_data:"menu:language",style:"danger"}],[{text:b[5],callback_data:"beta:current",style:"primary"}]]);
 }
 function homeText(lang){
   const x={
@@ -329,7 +331,7 @@ async function previewCurrentBeta(env,chat,id,lang){
  const body=post+"\n\n📢 "+(lang==="ar"?"القنوات التي ستستقبل المنشور: ":"Channels to receive this post: ")+(targets.length-skipped)+"\n⏭️ "+(lang==="ar"?"سيتم تجاوز القنوات المنشور فيها مسبقاً: ":"Already published channels will be skipped: ")+skipped;
  const prior=await env.DB.prepare("SELECT ui_message_id FROM users WHERE user_id=?").bind(chat).first().catch(()=>null);
  if(prior?.ui_message_id)await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:prior.ui_message_id}).catch(()=>null);
- const rows=[[{text:"قبول ✅🟢",callback_data:"beta:accept:"+job.upload_id,style:"success"}],[{text:"إلغاء ❎ 🔴",callback_data:"beta:cancel",style:"danger"}]];
+ const rows=[[{text:"قبول ✅🔵",callback_data:"beta:accept:"+job.upload_id,style:"primary"}],[{text:"إلغاء ❎ 🔴",callback_data:"beta:cancel",style:"danger"}]];
  let result;
  if(body.length<=1024){
   result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:OXIDE_UPDATE_IMAGE_URL,caption:body,parse_mode:"HTML",reply_markup:inline(rows)});
@@ -393,11 +395,11 @@ async function processUpdate(update,env){
   if(data.startsWith("lang:")){
    const l=data.split(":")[1];if(!LANGS.includes(l))return;
    await env.DB.prepare("UPDATE users SET language=?,state=NULL,state_data=NULL WHERE user_id=?").bind(l,id).run();
-   return replaceScreen(env,chat,cb.message,homeText(l),mainMenuButtons(l));
+   return replaceScreen(env,chat,cb.message,homeText(l),await mainMenuButtons(env,l));
   }
-  if(data==="menu:home")return replaceScreen(env,chat,cb.message,homeText(lang),mainMenuButtons(lang));
+  if(data==="menu:home")return replaceScreen(env,chat,cb.message,homeText(lang),await mainMenuButtons(env,lang));
   if(data==="beta:current")return previewCurrentBeta(env,chat,id,lang);
-  if(data==="beta:cancel")return replaceScreen(env,chat,cb.message,homeText(lang),mainMenuButtons(lang));
+  if(data==="beta:cancel")return replaceScreen(env,chat,cb.message,homeText(lang),await mainMenuButtons(env,lang));
   if(data.startsWith("beta:accept:"))return publishCurrentBetaForUser(env,chat,id,data.slice("beta:accept:".length),lang);
   if(data==="settings:home"||data==="settings:open")return settingsMenu(env,chat,id,lang);
   if(data==="support:home"){
@@ -590,7 +592,7 @@ async function processUpdate(update,env){
  if(text.startsWith("/start")){
   await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();
   if(!u.language)return send(env,chat,FLOW.en.choose,langButtons());
-  return send(env,chat,homeText(lang),mainMenuButtons(lang));
+  return send(env,chat,homeText(lang),await mainMenuButtons(env,lang));
  }
  if(text==="/language"){await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:msg.message_id}).catch(()=>null);return send(env,chat,t.choose,langButtons());}
  if(text==="/cancel"){

@@ -302,7 +302,7 @@ async function processUpdate(update,env){
  if(text==="/admin"){if(!env.ADMIN_ID||String(id)!==String(env.ADMIN_ID))return send(env,chat,"⛔ Not authorized.");return adminPanel(env,chat);}
  if(text.startsWith("/start")){
   await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();
-  return u.language&&LANGS.includes(u.language)?send(env,chat,homeText(u.language),mainMenuButtons(u.language)):send(env,chat,FLOW.en.choose,langButtons());
+  return send(env,chat,FLOW.en.choose,langButtons());
  }
  if(text==="/language"){await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:msg.message_id}).catch(()=>null);return send(env,chat,t.choose,langButtons());}
  if(text==="/cancel"){

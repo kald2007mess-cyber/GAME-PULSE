@@ -41,24 +41,26 @@ async function yotoUserMenu(env,chat,id) {
     ar:"🔑 ربط حساب Yoto\n\nللحصول على API Key، اتبع الخطوات التالية:\n\n1️⃣ افتح بوت @Yoto_App.\n2️⃣ اضغط على Профиль 👤.\n3️⃣ اختر Пользовательский API.\n4️⃣ انسخ مفتاح API وأرسله هنا.\n\n🆕 إذا لم يكن لديك مفتاح، أنشئ مفتاحًا جديدًا ثم أرسله.\n\n🔐 حافظ على سرية مفتاحك.\n\n📩 أرسل API هنا.",
     en:"🔑 Connect your Yoto account\n\nTo get your API Key:\n\n1️⃣ Open @Yoto_App.\n2️⃣ Tap Профиль 👤.\n3️⃣ Select Пользовательский API.\n4️⃣ Copy your API Key and send it here.\n\n🆕 If you do not have a key, create a new one and send it here.\n\n🔐 Keep your key private.",
     ru:"🔑 Подключение аккаунта Yoto\n\nЧтобы получить API Key:\n\n1️⃣ Откройте @Yoto_App.\n2️⃣ Нажмите Профиль 👤.\n3️⃣ Выберите Пользовательский API.\n4️⃣ Скопируйте API Key и отправьте его сюда.\n\n🆕 Если ключа нет, создайте новый и отправьте его.\n\n🔐 Храните ключ в секрете.",
-    tr:"🔑 Yoto hesabını bağla\n\nAPI Key almak için:\n\n1️⃣ @Yoto_App botunu açın.\n2️⃣ Профиль 👤 seçeneğine basın.\n3️⃣ Пользовательский API seçin.\n4️⃣ API Key'i kopyalayıp buraya gönderin.\n\n🆕 Anahtarınız yoksa yenisini oluşturup gönderin.\n\n🔐 Anahtarınızı gizli tutun."
+    tr:"🔑 Yoto hesabını bağла\n\nAPI Key almak için:\n\n1️⃣ @Yoto_App botunu açın.\n2️⃣ Профиль 👤 seçeneğine basın.\n3️⃣ Пользовательский API seçin.\n4️⃣ API Key'i kopyalayıp buraya gönderin.\n\n🆕 Anahtarınız yoksa yenisini oluşturup gönderin.\n\n🔐 Anahtarınızı gizli tutun."
   };
-  if(!row){
-    await env.DB.prepare("UPDATE users SET state='yoto_key',state_data='ANDROID' WHERE user_id=?").bind(id).run();
-    return send(env,chat,instructions[lang]||instructions.en,inline([[{text:(TXT[lang]||TXT.en).back,callback_data:"menu:home",style:"primary"}]]));
-  }
   const rows=[];
-  try {
-    const key=await decryptYotoKey(env,row.encrypted_key);
-    const result=await yotoListBots(env,key);
-    const bots=Array.isArray(result.bots)?result.bots:[];
-    for(const bot of bots){
-      const selected=String(row.bot_id||"")===String(bot.bot_id);
-      const label=bot.username?"@"+bot.username:"Storage bot · "+bot.bot_id;
-      rows.push([{text:(selected?"✅ ":"🗃 ")+label,callback_data:selected?"yoto:account_info":"yoto:user_select:"+bot.bot_id,style:"success"}]);
-    }
-  } catch {}
-  if(!rows.length&&row.bot_id)rows.push([{text:"🗃 Storage bot · "+row.bot_id,callback_data:"yoto:account_info",style:"success"}]);
+  let storageBotsAvailable=false;
+  if(row){
+    try {
+      const key=await decryptYotoKey(env,row.encrypted_key);
+      const result=await yotoListBots(env,key);
+      const bots=Array.isArray(result.bots)?result.bots:[];
+      storageBotsAvailable=bots.length>0;
+      for(const bot of bots){
+        const selected=String(row.bot_id||"")===String(bot.bot_id);
+        const label=bot.username?"@"+bot.username:"Storage bot · "+bot.bot_id;
+        rows.push([{text:(selected?"✅ ":"🗃 ")+label,callback_data:selected?"yoto:account_info":"yoto:user_select:"+bot.bot_id,style:"success"}]);
+      }
+    } catch {}
+  }
+  if(!storageBotsAvailable){
+    rows.push([{text:lang==="ar"?"إنشاء حساب Yoto 🟢":lang==="ru"?"Создать аккаунт Yoto 🟢":lang==="tr"?"Yoto hesabı oluştur 🟢":"Create Yoto account 🟢",url:"https://t.me/YotoFilesBot?start=invite_lmhvfyux"}]);
+  }
   rows.push([{text:(TXT[lang]||TXT.en).back,callback_data:"menu:home",style:"primary"}]);
   return send(env,chat,instructions[lang]||instructions.en,inline(rows));
 }

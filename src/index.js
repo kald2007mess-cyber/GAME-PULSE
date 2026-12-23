@@ -200,6 +200,9 @@ async function channelSettings(env,chat,id,channelId,lang){
  }
  return send(env,chat,body,inline(rows));
 }
+async function ensureSupportTables(env) {
+ await env.DB.prepare("CREATE TABLE IF NOT EXISTS support_messages (admin_message_id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, user_chat_id INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+}
 function adminKeyboard() {
  return inline([[{text:"⬅️ تحديث لوحة المدير",callback_data:"admin:home"}]]);
 }
@@ -240,8 +243,15 @@ async function processUpdate(update,env){
    return replaceScreen(env,chat,cb.message,body,inline([[{text:names[0],callback_data:"channel:mine"}],[{text:names[1],callback_data:"service:oxide"}],[{text:names[2],callback_data:"menu:language"}],[{text:names[3],callback_data:"menu:home"}]]));
   }
   if(data==="support:home"){
-   const body={ar:"🆘 الدعم والمساعدة\\n\\nهل تحتاج إلى مساعدة في ربط Yoto أو إضافة قناة؟\\n\\n1️⃣ تأكد من صحة مفتاح Yoto API.\\n2️⃣ أضف البوت إلى قناتك كمشرف مع صلاحية النشر.\\n3️⃣ إذا واجهت مشكلة، أرسل تفاصيلها هنا في المحادثة.",en:"🆘 Support & Help\\n\\nNeed help connecting Yoto or adding a channel?\\n\\n1️⃣ Check that your Yoto API key is valid.\\n2️⃣ Add the bot to your channel as an administrator with posting permission.\\n3️⃣ If you encounter an issue, describe it in this chat.",ru:"🆘 Поддержка\\n\\nПроверьте ключ Yoto API и права бота администратора. Если возникла проблема, опишите её в этом чате.",tr:"🆘 Destek ve yardım\\n\\nYoto API anahtarınızı ve kanal izinlerini kontrol edin. Sorun yaşarsanız bu sohbette açıklayın.",fr:"🆘 Assistance\\n\\nVérifiez votre clé API Yoto et les droits administrateur du bot. En cas de problème, décrivez-le dans cette conversation."}[lang];
-   return replaceScreen(env,chat,cb.message,body,inline([[{text:(TXT[lang]||TXT.en).back,callback_data:"menu:home"}]]));
+   await env.DB.prepare("UPDATE users SET state='support_wait',state_data=NULL WHERE user_id=?").bind(id).run();
+   const body={
+    ar:"🆘 الدعم والمساعدة\\n\\n📩 أرسل أي رسالة أو استفسار، وسيتم إيصاله إلى فريق الدعم.\\n\\nيرجى الانتظار حتى يصلك الرد. يمكنك إرسال نص أو صورة أو ملف.",
+    en:"🆘 Support & Help\\n\\n📩 Send any message or question and it will be delivered to our support team.\\n\\nPlease wait for a reply. You can send text, photos, or files.",
+    ru:"🆘 Поддержка\\n\\n📩 Отправьте сообщение или вопрос — он будет передан службе поддержки.\\n\\nПожалуйста, дождитесь ответа. Можно отправлять текст, фото и файлы.",
+    tr:"🆘 Destek ve yardım\\n\\n📩 Mesajınızı veya sorunuzu gönderin; destek ekibimize iletilecektir.\\n\\nLütfen yanıtımızı bekleyin. Metin, fotoğraf veya dosya gönderebilirsiniz.",
+    fr:"🆘 Assistance\\n\\n📩 Envoyez votre message ou votre question ; il sera transmis à notre assistance.\\n\\nVeuillez attendre notre réponse. Vous pouvez envoyer du texte, des photos ou des fichiers."
+   }[lang]||"📩 Send your message to support.";
+   return replaceScreen(env,chat,cb.message,body,inline([[{text:(TXT[lang]||TXT.en).back,callback_data:"menu:home",style:"primary"}]]));
   }
   if(data==="menu:language")return replaceScreen(env,chat,cb.message,t.choose,langButtons());
   if(data==="service:oxide")return yotoUserMenu(env,chat,id);
@@ -380,6 +390,29 @@ async function processUpdate(update,env){
  }
  if(!msg||!msg.from)return;
  const id=msg.from.id,chat=msg.chat.id,u=await user(env,id),lang=u.language||"en",t=FLOW[lang]||FLOW.en,text=msg.text||"";
+ // Admin replies to a forwarded support message. The mapping keeps the reply private to the original user.
+ if(env.ADMIN_ID&&String(id)===String(env.ADMIN_ID)&&msg.reply_to_message){
+  await ensureSupportTables(env);
+  const target=await env.DB.prepare("SELECT user_id FROM support_messages WHERE admin_message_id=?").bind(msg.reply_to_message.message_id).first();
+  if(target){
+   const sent=await api(env.BOT_TOKEN,"copyMessage",{chat_id:target.user_id,from_chat_id:chat,message_id:msg.message_id});
+   if(sent?.ok)return send(env,chat,"✅ تم إرسال ردك إلى المستخدم.");
+   return send(env,chat,"❌ تعذر إرسال الرد: "+(sent?.description||"Telegram error"));
+  }
+ }
+ // Forward every message sent while the user is in support mode to the configured administrator.
+ if(u.state==="support_wait"&&String(id)!==String(env.ADMIN_ID||"")){
+  if(msg.chat.type!=="private")return send(env,chat,lang==="ar"?"يرجى مراسلة الدعم في الخاص.":"Please contact support in a private chat.");
+  if(!env.ADMIN_ID)return send(env,chat,lang==="ar"?"الدعم غير متاح حالياً. حاول لاحقاً.":"Support is temporarily unavailable.");
+  await ensureSupportTables(env);
+  const forwarded=await api(env.BOT_TOKEN,"forwardMessage",{chat_id:Number(env.ADMIN_ID),from_chat_id:chat,message_id:msg.message_id});
+  if(!forwarded?.ok)return send(env,chat,lang==="ar"?"❌ تعذر إيصال رسالتك. حاول مرة أخرى.":"❌ Your message could not be delivered. Please try again.");
+  await env.DB.prepare("INSERT OR REPLACE INTO support_messages(admin_message_id,user_id,user_chat_id) VALUES(?,?,?)").bind(forwarded.result.message_id,id,chat).run();
+  const who=[msg.from.first_name,msg.from.last_name].filter(Boolean).join(" ")||"User";
+  const tag=msg.from.username?"@"+msg.from.username:"No username";
+  await api(env.BOT_TOKEN,"sendMessage",{chat_id:Number(env.ADMIN_ID),text:"🆘 Support message\n👤 "+who+" ("+tag+")\n🆔 User ID: "+id+"\n↩️ Reply directly to the forwarded message to answer."});
+  return send(env,chat,lang==="ar"?"✅ تم إرسال رسالتك إلى الدعم. يرجى انتظار الرد هنا.":"✅ Your message has been sent to support. Please wait for a reply here.");
+ }
  if(text==="/admin"){if(!env.ADMIN_ID||String(id)!==String(env.ADMIN_ID))return send(env,chat,"⛔ Not authorized.");return adminPanel(env,chat);}
  if(text.startsWith("/start")){
   await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();

@@ -46,15 +46,19 @@ async function yotoUserMenu(env,chat,id) {
     await env.DB.prepare("UPDATE users SET state='yoto_key',state_data='ANDROID' WHERE user_id=?").bind(id).run();
     return send(env,chat,instructions[lang]||instructions.en,inline([[{text:(TXT[lang]||TXT.en).back,callback_data:"menu:home",style:"primary"}]]));
   }
-  let botLabel="Storage bot · "+row.bot_id;
+  const rows=[];
   try {
     const key=await decryptYotoKey(env,row.encrypted_key);
     const result=await yotoListBots(env,key);
-    const bot=(result.bots||[]).find(x=>String(x.bot_id)===String(row.bot_id));
-    if(bot)botLabel=bot.username?"@"+bot.username:"Storage bot · "+row.bot_id;
+    const bots=Array.isArray(result.bots)?result.bots:[];
+    for(const bot of bots){
+      const selected=String(row.bot_id||"")===String(bot.bot_id);
+      const label=bot.username?"@"+bot.username:"Storage bot · "+bot.bot_id;
+      rows.push([{text:(selected?"✅ ":"🗃 ")+label,callback_data:selected?"yoto:account_info":"yoto:user_select:"+bot.bot_id,style:"success"}]);
+    }
   } catch {}
-  const rows=[[{text:"🗃 "+botLabel,callback_data:"yoto:account_info",style:"success"}]];
-  rows.push([{text:(TXT[lang]||TXT.en).back,callback_data:"menu:home"}]);
+  if(!rows.length&&row.bot_id)rows.push([{text:"🗃 Storage bot · "+row.bot_id,callback_data:"yoto:account_info",style:"success"}]);
+  rows.push([{text:(TXT[lang]||TXT.en).back,callback_data:"menu:home",style:"primary"}]);
   return send(env,chat,instructions[lang]||instructions.en,inline(rows));
 }
 async function yotoUserBots(env,chat,id) {
@@ -270,6 +274,17 @@ async function processUpdate(update,env){
     return channelMenu(env,chat,id,lang);
    }catch(e){return replaceScreen(env,chat,cb.message,"❌ "+e.message);}
   }
+  if(data.startsWith("yoto:user_select:")){
+   const botId=data.split(":")[2],row=await yotoAccount(env,id);
+   if(!row)return yotoUserMenu(env,chat,id);
+   try{
+    const key=await decryptYotoKey(env,row.encrypted_key),result=await yotoListBots(env,key);
+    const selected=(result.bots||[]).find(x=>String(x.bot_id)===String(botId));
+    if(!selected)throw new Error("Storage bot not found");
+    await env.DB.prepare("UPDATE yoto_accounts SET bot_id=? WHERE user_id=?").bind(String(botId),id).run();
+    return yotoUserMenu(env,chat,id);
+   }catch(e){return replaceScreen(env,chat,cb.message,"❌ "+e.message,inline([[{text:(TXT[lang]||TXT.en).back,callback_data:"service:oxide",style:"primary"}]]));}
+  }
   if(data==="yoto:account_info"){
    const row=await yotoAccount(env,id);
    if(!row)return yotoUserMenu(env,chat,id);
@@ -440,7 +455,7 @@ async function processUpdate(update,env){
     ru:"Ваш аккаунт Yoto успешно подключён ✅",
     tr:"Yoto hesabınız başarıyla bağlandı ✅"
    };
-   return send(env,chat,connected[lang]||connected.en,inline([[{text:TXT[lang]?.back||TXT.en.back,callback_data:"menu:home",style:"primary"}]]));
+   return send(env,chat,connected[lang]||connected.en,inline([[{text:TXT[lang]?.back||TXT.en.back,callback_data:"service:oxide",style:"primary"}]]));
   }catch(e){return send(env,chat,t.keybad);}
  }
  if(u.state==="add_channel"&&text){

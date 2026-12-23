@@ -4,7 +4,7 @@ import {
   yotoUploadAndPublish
 } from "./yoto.js";
 
-const LANGS = ["en", "ru", "ar", "tr"];
+const LANGS = ["en", "ru", "ar", "tr", "fr"];
 
 async function ensureYotoTables(env) {
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS yoto_accounts (user_id INTEGER PRIMARY KEY, encrypted_key TEXT NOT NULL, bot_id TEXT, connected_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
@@ -84,7 +84,22 @@ async function replaceScreen(env,chat,oldMessage,text,markup){
  return send(env,chat,text,markup);
 }
 function inline(rows){return {inline_keyboard:rows};}
-function langButtons(){return inline([[{text:"🇺🇸 English",callback_data:"lang:en"}],[{text:"🇷🇺 Русский",callback_data:"lang:ru"}],[{text:"🇩🇿 العربية",callback_data:"lang:ar"}],[{text:"🇹🇷 Türkçe",callback_data:"lang:tr"}]]);}
+function langButtons(){return inline([[{text:"🇺🇸 English",callback_data:"lang:en"}],[{text:"🇷🇺 Русский",callback_data:"lang:ru"}],[{text:"🇩🇿 العربية",callback_data:"lang:ar"}],[{text:"🇹🇷 Türkçe",callback_data:"lang:tr"}],[{text:"🇫🇷 Français",callback_data:"lang:fr"}]]);}
+function mainMenuButtons(lang){
+ const labels={en:["🔗 Connect Yoto 🟣","📢 Connect channel 🟣","⚙️ Settings 🟢","🆘 Support & Help 🔴","🌐 Language 🔵"],ru:["🔗 Подключить Yoto 🟣","📢 Подключить канал 🟣","⚙️ Настройки 🟢","🆘 Поддержка 🔴","🌐 Язык 🔵"],ar:["🔗 ربط حساب Yoto 🟣","📢 ربط قناة 🟣","⚙️ إعدادات 🟢","🆘 الدعم والمساعدة 🔴","🌐 اللغة 🔵"],tr:["🔗 Yoto hesabını bağla 🟣","📢 Kanal bağla 🟣","⚙️ Ayarlar 🟢","🆘 Destek ve yardım 🔴","🌐 Dil 🔵"],fr:["🔗 Connecter Yoto 🟣","📢 Connecter une chaîne 🟣","⚙️ Paramètres 🟢","🆘 Assistance 🔴","🌐 Langue 🔵"]};
+ const b=labels[lang]||labels.en;
+ return inline([[{text:b[0],callback_data:"service:oxide"}],[{text:b[1],callback_data:"channel:add"}],[{text:b[2],callback_data:"settings:home"},{text:b[3],callback_data:"support:home"}],[{text:b[4],callback_data:"menu:language"}]]);
+}
+function homeText(lang){
+ const x={
+ en:"⚡ WELCOME TO GAME PULSE\\n\\nYour all-in-one platform for Yoto and Telegram channel management!\\n\\n🚀 Connect your Yoto account, link your channels, and automate your file distribution.\\n\\n📦 Upload, organize, and publish your files with ease.\\n\\n🌙 WORKS WHILE YOU SLEEP — EVEN WHEN YOU ARE OFFLINE!\\nOnce configured, GAME PULSE keeps your cloud automation running around the clock.\\n\\n🔐 Simple • Smart • Secure\\nGAME PULSE — Your Distribution Never Sleeps!",
+ ru:"⚡ ДОБРО ПОЖАЛОВАТЬ В GAME PULSE\\n\\nПлатформа для управления Yoto и каналами Telegram!\\n\\n🚀 Подключите аккаунт Yoto и каналы, автоматизируйте распространение файлов.\\n\\n📦 Загружайте, организуйте и публикуйте файлы легко.\\n\\n🌙 РАБОТАЕТ, ПОКА ВЫ СПИТЕ — ДАЖЕ КОГДА ВЫ НЕ В СЕТИ!\\nПосле настройки облачная автоматизация работает круглосуточно.\\n\\n🔐 Просто • Умно • Надёжно\\nGAME PULSE — Ваше распространение не спит!",
+ ar:"⚡ مرحبًا بك في GAME PULSE\\n\\nمنصتك المتكاملة لإدارة حساب Yoto وقنوات Telegram!\\n\\n🚀 اربط حساب Yoto الخاص بك، وأضف قنواتك، ودع GAME PULSE يتولى إدارة عمليات رفع ملفاتك ونشرها تلقائيًا.\\n\\n📦 ارفع ملفاتك، نظّم إصداراتك، وشارك روابط التحميل بكل سهولة.\\n\\n🌙 يعمل حتى وأنت نائم أو غير متصل!\\nبمجرد إعداد حسابك وقنواتك، تواصل خدمات GAME PULSE السحابية تنفيذ مهامك تلقائيًا على مدار الساعة، دون الحاجة إلى بقائك متصلًا.\\n\\n🔐 سهولة • ذكاء • أمان • أتمتة\\nGAME PULSE — توزيعك لا ينام! ⚡",
+ tr:"⚡ GAME PULSE'A HOŞ GELDİNİZ\\n\\nYoto hesabınızı ve Telegram kanallarınızı yönetin!\\n\\n🚀 Yoto hesabınızı bağlayın, kanallarınızı ekleyin ve dosya dağıtımını otomatikleştirin.\\n\\n📦 Dosyalarınızı kolayca yükleyin ve yayınlayın.\\n\\n🌙 SİZ UYURKEN BİLE ÇALIŞIR — ÇEVRİMDIŞIYKEN DE!\\nBulut otomasyonu günün her saati çalışmaya devam eder.\\n\\n🔐 Basit • Akıllı • Güvenli\\nGAME PULSE — Dağıtımınız asla uyumaz!",
+ fr:"⚡ BIENVENUE SUR GAME PULSE\\n\\nVotre plateforme pour gérer Yoto et vos chaînes Telegram !\\n\\n🚀 Connectez votre compte Yoto, ajoutez vos chaînes et automatisez la distribution de vos fichiers.\\n\\n📦 Téléversez, organisez et publiez vos fichiers facilement.\\n\\n🌙 FONCTIONNE PENDANT QUE VOUS DORMEZ — MÊME HORS LIGNE !\\nUne fois configurée, l’automatisation cloud fonctionne 24 h/24.\\n\\n🔐 Simple • Intelligent • Sécurisé\\nGAME PULSE — Votre distribution ne dort jamais !"
+ };
+ return x[lang]||x.en;
+}
 async function user(env,id){let r=await env.DB.prepare("SELECT * FROM users WHERE user_id=?").bind(id).first();if(!r){await env.DB.prepare("INSERT INTO users(user_id,language) VALUES(?,?)").bind(id,"").run();r={user_id:id,language:""};}return r;}
 async function home(env,chat,id,lang){
  const welcome={
@@ -178,13 +193,24 @@ async function processUpdate(update,env){
   ar:{add:"📢 إضافة قناة للنشر",choose:"🌍 اختر لغتك:",oxide:"🎮 OXIDE\nاختر المنصة:",yoto:"☁️ أرسل API Key الخاص بك من Yoto Files. سيتم التحقق منه وحفظه بشكل مشفّر. أرسل /cancel للإلغاء.",keybad:"❌ لم نتمكن من التحقق من مفتاح Yoto. تأكد منه وأرسله مجدداً.",nobots:"لم نعثر على بوت تخزين في حسابك. أنشئ بوتاً في Yoto Files ثم حاول مجدداً.",bots:"✅ تم ربط حساب Yoto. اختر بوت التخزين:",botok:"✅ تم ربط Yoto بنجاح!\n\nأضف @GAMEPULSE_VIPBOT إلى قناتك كمشرف مع صلاحية النشر، ثم أرسل @username القناة أو معرّفها الرقمي.",badchannel:"❌ لم أتمكن من الوصول إلى القناة. تأكد من صلاحية المشرف والنشر ثم أرسل @username أو المعرّف مجدداً.",template:"✅ تم ربط القناة!\n\n✏️ أرسل نص المنشور. استخدم الأوامر:\n/إصدار — رقم الإصدار\n/مميزات — مميزات التحديث\n/رابط — رابط تنزيل Android قابل للضغط\n\nأرسل نص المنشور كاملاً الآن.",photo:"🖼️ أرسل صورة لتظهر مع منشورات التحديث، أو اضغط تخطي للمتابعة دون صورة.",skip:"⏭️ تخطي",done:"🎉 اكتمل الإعداد! تم حفظ حساب Yoto والقناة وقالب المنشور. GAME PULSE جاهز.",notready:"هذه المنصة غير متاحة حالياً. اختر ANDROID الآن.",saved:"✅ تم الحفظ بنجاح.",settings:"⚙️ إعدادات النشر",edit:"✏️ تعديل نص المنشور",image:"🖼️ تغيير صورة المنشور",another:"📢 إضافة قناة أخرى",cancel:"تم الإلغاء."},
   tr:{add:"📢 Kanal ekle",choose:"🌍 Dilinizi seçin:",oxide:"🎮 OXIDE\nPlatformunuzu seçin:",yoto:"☁️ Yoto Files API Key'inizi gönderin. Doğrulanıp şifreli saklanacaktır. İptal için /cancel.",keybad:"❌ Yoto API Key doğrulanamadı. Tekrar deneyin.",nobots:"Depolama botu bulunamadı. Yoto Files'ta bir bot oluşturun.",bots:"✅ Yoto bağlandı. Depolama botunuzu seçin:",botok:"✅ Yoto bağlandı!\n\n@GAMEPULSE_VIPBOT botunu kanalınıza gönderi izni olan yönetici olarak ekleyin ve kanal @username veya ID gönderin.",badchannel:"❌ Kanala erişemiyorum. Yönetici ve gönderi iznini kontrol edip @username veya ID'yi tekrar gönderin.",template:"✅ Kanal bağlandı!\n\n✏️ Gönderi metninizi gönderin. Komutlar:\n/إصدار — sürüm\n/مميزات — yenilikler\n/رابط — tıklanabilir Android bağlantısı\n\nTam metni gönderin.",photo:"🖼️ Gönderiler için fotoğraf gönderin veya Atla'ya basın.",skip:"⏭️ Atla",done:"🎉 Kurulum tamamlandı! Yoto hesabı, kanal ve şablon kaydedildi.",notready:"Bu platform henüz hazır değil. Şimdilik ANDROID seçin.",saved:"✅ Kaydedildi.",settings:"⚙️ Yayın ayarları",edit:"✏️ Metni düzenle",image:"🖼️ Fotoğrafı değiştir",another:"📢 Başka kanal ekle",cancel:"İptal edildi."}
  };
+ FLOW.fr={...FLOW.en,choose:"🌍 Choisissez votre langue :",oxide:"🎮 OXIDE\\nChoisissez votre plateforme :",yoto:"☁️ Envoyez votre clé API Yoto Files. Elle sera vérifiée et stockée de manière chiffrée. /cancel pour annuler.",keybad:"❌ La clé API Yoto n’a pas pu être vérifiée. Réessayez.",nobots:"Aucun bot de stockage trouvé. Créez-en un dans Yoto Files.",bots:"✅ Yoto connecté. Choisissez votre bot de stockage :",botok:"✅ Yoto connecté !\\n\\nAjoutez le bot à votre chaîne comme administrateur avec le droit de publier, puis envoyez le @username ou l’identifiant de la chaîne.",badchannel:"❌ Impossible d’accéder à cette chaîne. Vérifiez les droits administrateur et publication.",template:"✅ Chaîne connectée ! Envoyez le texte de votre publication.",photo:"🖼️ Envoyez une photo pour vos publications ou appuyez sur Ignorer.",skip:"⏭️ Ignorer",done:"🎉 Configuration terminée !",notready:"Cette plateforme n’est pas encore disponible. Choisissez ANDROID.",saved:"✅ Enregistré.",settings:"⚙️ Paramètres de publication",edit:"✏️ Modifier le texte",image:"🖼️ Changer la photo",another:"📢 Ajouter une autre chaîne",cancel:"Annulé."};
  if(cb){
   const data=cb.data||"",id=cb.from.id,chat=cb.message.chat.id,u=await user(env,id),lang=u.language||"en",t=FLOW[lang]||FLOW.en;
   await api(env.BOT_TOKEN,"answerCallbackQuery",{callback_query_id:cb.id});
   if(data.startsWith("lang:")){
    const l=data.split(":")[1];if(!LANGS.includes(l))return;
    await env.DB.prepare("UPDATE users SET language=?,state=NULL,state_data=NULL WHERE user_id=?").bind(l,id).run();
-   return replaceScreen(env,chat,cb.message,homeText(l),inline([[{text:"🎮 OXIDE",callback_data:"service:oxide"}]]));
+   return replaceScreen(env,chat,cb.message,homeText(l),mainMenuButtons(l));
+  }
+  if(data==="menu:home")return replaceScreen(env,chat,cb.message,homeText(lang),mainMenuButtons(lang));
+  if(data==="settings:home"){
+   const names={ar:["📢 إدارة قنواتي","🔗 إدارة حساب Yoto","🌐 تغيير اللغة","⬅️ الرئيسية"],en:["📢 Manage my channels","🔗 Manage Yoto account","🌐 Change language","⬅️ Home"],ru:["📢 Мои каналы","🔗 Аккаунт Yoto","🌐 Сменить язык","⬅️ Главная"],tr:["📢 Kanallarım","🔗 Yoto hesabı","🌐 Dili değiştir","⬅️ Ana sayfa"],fr:["📢 Mes chaînes","🔗 Compte Yoto","🌐 Changer de langue","⬅️ Accueil"]}[lang]||["📢 Manage my channels","🔗 Manage Yoto account","🌐 Change language","⬅️ Home"];
+   const body={ar:"⚙️ إعدادات GAME PULSE\\n\\nأدر حساب Yoto وقنوات النشر وتفضيلاتك.",en:"⚙️ GAME PULSE Settings\\n\\nManage your Yoto account, channels and preferences.",ru:"⚙️ Настройки GAME PULSE\\n\\nУправляйте Yoto, каналами и предпочтениями.",tr:"⚙️ GAME PULSE ayarları\\n\\nYoto hesabınızı, kanallarınızı ve tercihlerinizi yönetin.",fr:"⚙️ Paramètres GAME PULSE\\n\\nGérez votre compte Yoto, vos chaînes et vos préférences."}[lang];
+   return replaceScreen(env,chat,cb.message,body,inline([[{text:names[0],callback_data:"channel:mine"}],[{text:names[1],callback_data:"service:oxide"}],[{text:names[2],callback_data:"menu:language"}],[{text:names[3],callback_data:"menu:home"}]]));
+  }
+  if(data==="support:home"){
+   const body={ar:"🆘 الدعم والمساعدة\\n\\nهل تحتاج إلى مساعدة في ربط Yoto أو إضافة قناة؟\\n\\n1️⃣ تأكد من صحة مفتاح Yoto API.\\n2️⃣ أضف البوت إلى قناتك كمشرف مع صلاحية النشر.\\n3️⃣ إذا واجهت مشكلة، أرسل تفاصيلها هنا في المحادثة.",en:"🆘 Support & Help\\n\\nNeed help connecting Yoto or adding a channel?\\n\\n1️⃣ Check that your Yoto API key is valid.\\n2️⃣ Add the bot to your channel as an administrator with posting permission.\\n3️⃣ If you encounter an issue, describe it in this chat.",ru:"🆘 Поддержка\\n\\nПроверьте ключ Yoto API и права бота администратора. Если возникла проблема, опишите её в этом чате.",tr:"🆘 Destek ve yardım\\n\\nYoto API anahtarınızı ve kanal izinlerini kontrol edin. Sorun yaşarsanız bu sohbette açıklayın.",fr:"🆘 Assistance\\n\\nVérifiez votre clé API Yoto et les droits administrateur du bot. En cas de problème, décrivez-le dans cette conversation."}[lang];
+   return replaceScreen(env,chat,cb.message,body,inline([[{text:(TXT[lang]||TXT.en).back,callback_data:"menu:home"}]]));
   }
   if(data==="menu:language")return replaceScreen(env,chat,cb.message,t.choose,langButtons());
   if(data==="service:oxide"){const account=await yotoAccount(env,id);if(account?.bot_id)return channelMenu(env,chat,id,lang);return replaceScreen(env,chat,cb.message,t.oxide,inline([[{text:"🤖 ANDROID",callback_data:"platform:ANDROID"}],[{text:"🍎 IOS",callback_data:"platform:IOS"}],[{text:"💻 PC",callback_data:"platform:PC"}]]));}

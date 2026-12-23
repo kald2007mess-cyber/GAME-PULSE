@@ -320,12 +320,25 @@ async function previewCurrentBeta(env,chat,id,lang){
   storageUserId=Number(env.ADMIN_ID);
  }
  const link=await getYotoDownloadLink(job,env,storageUserId);
- const post=buildOxidePost(job.version,job.notes,link,"","");
- const body=post+"\n\n📢 "+(lang==="ar"?"القنوات الجديدة التي ستستقبل المنشور: ":"Channels to receive this post: ")+(targets.length-skipped)+"\n⏭️ "+(lang==="ar"?"سيتم تجاوز القنوات التي نُشر فيها مسبقاً: ":"Already published channels will be skipped: ")+skipped;
+ let previewChannel=null;
+ for(const c of targets){
+  const prior=await env.DB.prepare("SELECT status FROM oxide_channel_deliveries WHERE upload_id=? AND user_id=? AND channel_id=?").bind(job.upload_id,id,c.id).first();
+  if(prior?.status!=="published"){previewChannel=c;break;}
+ }
+ const post=buildOxidePost(job.version,job.notes,link,previewChannel?.extra_text,previewChannel?.post_template);
+ const body=post+"\n\n📢 "+(lang==="ar"?"القنوات التي ستستقبل المنشور: ":"Channels to receive this post: ")+(targets.length-skipped)+"\n⏭️ "+(lang==="ar"?"سيتم تجاوز القنوات المنشور فيها مسبقاً: ":"Already published channels will be skipped: ")+skipped;
  const prior=await env.DB.prepare("SELECT ui_message_id FROM users WHERE user_id=?").bind(chat).first().catch(()=>null);
  if(prior?.ui_message_id)await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:prior.ui_message_id}).catch(()=>null);
  const rows=[[{text:"قبول ✅🟢",callback_data:"beta:accept:"+job.upload_id,style:"success"}],[{text:"إلغاء ❎ 🔴",callback_data:"beta:cancel",style:"danger"}]];
- const result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:OXIDE_UPDATE_IMAGE_URL,caption:body.slice(0,1024),parse_mode:"HTML",reply_markup:inline(rows)});
+ let result;
+ if(body.length<=1024){
+  result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:OXIDE_UPDATE_IMAGE_URL,caption:body,parse_mode:"HTML",reply_markup:inline(rows)});
+  if(result?.ok&&result.result?.message_id)await env.DB.prepare("UPDATE users SET ui_message_id=? WHERE user_id=?").bind(result.result.message_id,chat).run().catch(()=>null);
+  return result;
+ }
+ const photo=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:OXIDE_UPDATE_IMAGE_URL,caption:lang==="ar"?"🧪 معاينة إصدار BETA الحالي":"🧪 Current BETA version preview"});
+ if(!photo?.ok)throw new Error(photo?.description||"Could not send BETA preview image");
+ result=await api(env.BOT_TOKEN,"sendMessage",{chat_id:chat,text:body,parse_mode:"HTML",reply_markup:inline(rows)});
  if(result?.ok&&result.result?.message_id)await env.DB.prepare("UPDATE users SET ui_message_id=? WHERE user_id=?").bind(result.result.message_id,chat).run().catch(()=>null);
  return result;
 }
@@ -363,7 +376,7 @@ async function publishCurrentBetaForUser(env,chat,id,uploadId,lang){
   await env.DB.prepare("UPDATE oxide_channel_deliveries SET status='published' WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,id,channel.id).run();
   published++;
  }
- return send(env,chat,lang==="ar"?"✅ اكتمل النشر.\\n📦 الإصدار: "+job.version+"\\n📢 تم النشر في: "+published+" قناة\\n⏭️ تم تجاوز المنشورات السابقة: "+skipped:"✅ Publishing completed.\\nVersion: "+job.version+"\\nPublished: "+published+"\\nSkipped (already published): "+skipped);
+ return send(env,chat,lang==="ar"?"✅ اكتمل النشر.\n📦 الإصدار: "+job.version+"\n📢 تم النشر في: "+published+" قناة\n⏭️ تم تجاوز المنشورات السابقة: "+skipped:"✅ Publishing completed.\nVersion: "+job.version+"\nPublished: "+published+"\nSkipped (already published): "+skipped);
 }
 async function processUpdate(update,env){
  const msg=update.message,cb=update.callback_query;

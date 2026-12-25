@@ -276,19 +276,25 @@ async function settingsMenu(env,chat,id,lang){
   [{text:back,callback_data:"menu:home",style:"danger"}]
  ]));
 }
-async function automaticPublishingSettings(env,chat,id,lang){
+async function automaticPublishingSettings(env,chat,id,lang,editMessage=null){
  const ar=lang==="ar",ru=lang==="ru",tr=lang==="tr";
  const account=await yotoAccount(env,id);
- const channels=await env.DB.prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN publishing_enabled IS NULL OR publishing_enabled<>0 THEN 1 ELSE 0 END) AS enabled FROM channels WHERE user_id=?").bind(id).first();
+ const q=await env.DB.prepare("SELECT id,title,username,publishing_enabled FROM channels WHERE user_id=? ORDER BY id DESC").bind(id).all();
  const yotoOn=!!(account?.encrypted_key&&account?.bot_id&&account.status!=="paused");
- const channelOn=Number(channels?.enabled||0)>0;
  const yotoLabel=ar?"حساب Yoto":ru?"Аккаунт Yoto":tr?"Yoto hesabı":"Yoto account";
- const channelLabel=ar?"القناة":ru?"Канал":tr?"Kanal":"Channel";
- const on=ar?"🟢 ON":ru?"🟢 ON":tr?"🟢 ON":"🟢 ON";
- const off=ar?"🔴 OFF":ru?"🔴 OFF":tr?"🔴 OFF":"🔴 OFF";
+ const on=ar?"🟢 ON":"🟢 ON",off=ar?"🔴 OFF":"🔴 OFF";
  const back=ar?"⬅️ رجوع":ru?"⬅️ Назад":tr?"⬅️ Geri":"⬅️ Back";
- const body=ar?"🔵 إعدادات النشر التلقائي\n\nحالة حساب Yoto والقنوات المرتبطة بك:":ru?"🔵 Настройки автоматической публикации\n\nСтатус Yoto и ваших каналов:":tr?"🔵 Otomatik yayın ayarları\n\nYoto ve kanallarınızın durumu:":"🔵 Automatic publishing settings\n\nYoto and your channels status:";
- return send(env,chat,body,inline([[{text:(yotoOn?on:off)+"  "+yotoLabel,callback_data:"settings:auto",style:yotoOn?"success":"danger"}],[{text:(channelOn?on:off)+"  "+channelLabel,callback_data:"settings:auto",style:channelOn?"success":"danger"}],[{text:back,callback_data:"settings:open"}]]));
+ const body=ar?"⚡ إعدادات النشر التلقائي\\n\\nاختر القنوات التي تسمح لها بالنشر التلقائي:":ru?"⚡ Настройки автоматической публикации\\n\\nВыберите каналы для автоматической публикации:":tr?"⚡ Otomatik yayın ayarları\\n\\nOtomatik yayın yapacak kanalları seçin:":"⚡ Automatic publishing settings\\n\\nChoose which channels can publish automatically:";
+ const rows=[[{text:(yotoOn?on:off)+"  "+yotoLabel,callback_data:"settings:auto",style:yotoOn?"success":"danger"}]];
+ for(const c of q.results||[]){
+  const title=c.title||(c.username?"@"+c.username:(ar?"قناة Telegram":"Telegram channel"));
+  const active=c.publishing_enabled!==0;
+  rows.push([{text:(active?"⏸️ ":"▶️ ")+title,callback_data:"auto:toggle:"+c.id,style:active?"success":"danger"}]);
+ }
+ if(!(q.results||[]).length)rows.push([{text:ar?"لا توجد قنوات مضافة":ru?"Нет добавленных каналов":tr?"Eklenmiş kanal yok":"No channels added",callback_data:"settings:auto",style:"danger"}]);
+ rows.push([{text:back,callback_data:"settings:open",style:"danger"}]);
+ const markup=inline(rows);
+ return editMessage?replaceScreen(env,chat,editMessage,body,markup):send(env,chat,body,markup);
 }
 async function ensureSupportTables(env) {
  await env.DB.prepare("CREATE TABLE IF NOT EXISTS support_messages (admin_message_id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, user_chat_id INTEGER NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
@@ -492,6 +498,14 @@ async function processUpdate(update,env){
   if(data.startsWith("beta:confirm:"))return publishCurrentBetaForUser(env,chat,id,data.slice("beta:confirm:".length),lang);
   if(data==="settings:home"||data==="settings:open")return settingsMenu(env,chat,id,lang);
   if(data==="settings:notifications")return notificationSettingsMenu(env,chat,id,lang);
+  if(data==="settings:auto"||data==="settings:auto:pending")return automaticPublishingSettings(env,chat,id,lang,cb.message);
+  if(data.startsWith("auto:toggle:")){
+   const channelId=Number(data.split(":")[2]);
+   const channel=await env.DB.prepare("SELECT id FROM channels WHERE id=? AND user_id=?").bind(channelId,id).first();
+   if(!channel)return automaticPublishingSettings(env,chat,id,lang,cb.message);
+   await env.DB.prepare("UPDATE channels SET publishing_enabled=CASE WHEN publishing_enabled=0 THEN 1 ELSE 0 END WHERE id=? AND user_id=?").bind(channelId,id).run();
+   return automaticPublishingSettings(env,chat,id,lang,cb.message);
+  }
   if(data.startsWith("notifications:toggle:")){
    const key=data.split(":")[2],allowed=["publish_success","new_release","publish_failure"];
    if(!allowed.includes(key))return notificationSettingsMenu(env,chat,id,lang);

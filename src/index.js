@@ -97,7 +97,7 @@ async function notificationSettings(env,id){
  await env.DB.prepare("INSERT OR IGNORE INTO user_notification_settings(user_id) VALUES(?)").bind(id).run();
  return env.DB.prepare("SELECT * FROM user_notification_settings WHERE user_id=?").bind(id).first();
 }
-async function sendUserNotice(env,id,kind,job,channel,reason){
+async function sendUserNotice(env,id,kind,job,channel,reason,downloadUrl){
  const prefs=await notificationSettings(env,id);
  if(kind==="success"&&!prefs.publish_success)return;
  if(kind==="release"&&!prefs.new_release)return;
@@ -116,7 +116,7 @@ async function sendUserNotice(env,id,kind,job,channel,reason){
  }
  const notes=String(job.notes||"لا توجد تفاصيل").trim();
  const body=lang==="ar"?"تم إصدار تحديث جديد لبيتا 🧪\nالإصدار: "+job.version+"\nمميزات:\n"+notes:lang==="ru"?"Вышло новое обновление BETA 🧪\nВерсия: "+job.version+"\nИзменения:\n"+notes:lang==="tr"?"Yeni BETA güncellemesi yayınlandı 🧪\nSürüm: "+job.version+"\nYenilikler:\n"+notes:"A new BETA update is available 🧪\nVersion: "+job.version+"\nWhat's new:\n"+notes;
- const url=await getYotoDownloadLink(job,env,id).catch(()=>null);
+ const url=downloadUrl||await getYotoDownloadLink(job,env,id).catch(()=>null);
  await api(env.BOT_TOKEN,"sendMessage",{chat_id:id,text:body,reply_markup:url?betaDownloadMarkup(job,url):undefined}).catch(()=>null);
 }
 async function notificationSettingsMenu(env,chat,id,lang){
@@ -442,18 +442,24 @@ async function publishCurrentBetaForUser(env,chat,id,uploadId,lang){
  const link=await getYotoDownloadLink(job,env,storageUserId);
  let published=0;
  for(const channel of targets){
-  await env.DB.prepare("INSERT OR IGNORE INTO oxide_channel_deliveries(upload_id,user_id,channel_id,status) VALUES(?,?,?,'pending')").bind(uploadId,id,channel.id).run();
-  const post=buildOxidePost(job.version,job.notes,link,channel.extra_text,channel.post_template);
-  let result;
-  if(post.length<=1024)result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:OXIDE_UPDATE_IMAGE_URL,caption:post,parse_mode:"HTML",reply_markup:betaDownloadMarkup(job,link)});
-  else{
-   const photoResult=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:OXIDE_UPDATE_IMAGE_URL});
-   if(!photoResult?.ok)throw new Error(photoResult?.description||"Telegram image publish failed");
-   result=await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.chat_id,text:post,parse_mode:"HTML",reply_markup:betaDownloadMarkup(job,link)});
+  try{
+   await env.DB.prepare("INSERT OR IGNORE INTO oxide_channel_deliveries(upload_id,user_id,channel_id,status) VALUES(?,?,?,'pending')").bind(uploadId,id,channel.id).run();
+   const post=buildOxidePost(job.version,job.notes,link,channel.extra_text,channel.post_template);
+   let result;
+   if(post.length<=1024)result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:OXIDE_UPDATE_IMAGE_URL,caption:post,parse_mode:"HTML",reply_markup:betaDownloadMarkup(job,link)});
+   else{
+    const photoResult=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:OXIDE_UPDATE_IMAGE_URL});
+    if(!photoResult?.ok)throw new Error(photoResult?.description||"Telegram image publish failed");
+    result=await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.chat_id,text:post,parse_mode:"HTML",reply_markup:betaDownloadMarkup(job,link)});
+   }
+   if(!result?.ok)throw new Error(result?.description||"Telegram publish failed");
+   await env.DB.prepare("UPDATE oxide_channel_deliveries SET status='published' WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,id,channel.id).run();
+   published++;
+   await sendUserNotice(env,id,"success",job,channel);
+  }catch(error){
+   await sendUserNotice(env,id,"failure",null,channel,error?.message||"تعذر نشر المنشور");
+   throw error;
   }
-  if(!result?.ok)throw new Error(result?.description||"Telegram publish failed");
-  await env.DB.prepare("UPDATE oxide_channel_deliveries SET status='published' WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,id,channel.id).run();
-  published++;
  }
  return send(env,chat,lang==="ar"?"✅ اكتمل النشر من جديد.\n📦 الإصدار: "+job.version+"\n📢 تم إرسال المنشور إلى: "+published+" قناة":"✅ Published again.\nVersion: "+job.version+"\nSent to: "+published+" channels");
 }
@@ -971,7 +977,7 @@ async function processOxideUpload(uploadId,env,origin){
   await sendUserNotice(env,ownerId,"success",job,channel);
  }
  await env.DB.prepare("UPDATE oxide_uploads SET status='complete' WHERE upload_id=?").bind(uploadId).run();
- for(const ownerId of ownerLinks.keys())await sendUserNotice(env,ownerId,"release",job);
+ for(const [ownerId,delivery] of ownerLinks.entries())await sendUserNotice(env,ownerId,"release",job,null,null,delivery.url);
  console.log("OXIDE per-user distribution finished",uploadId,{published,owners:ownerLinks.size,adminFallbackOwners:Array.from(ownerLinks.entries()).filter(([,v])=>v.source==="admin").map(([id])=>id)});
 }
 
@@ -1015,11 +1021,10 @@ async queue(batch,env){
     if(uploadId){
      try{
       await env.DB.prepare("UPDATE oxide_uploads SET status='failed' WHERE upload_id=?").bind(uploadId).run();
-      const owners=await env.DB.prepare("SELECT DISTINCT user_id FROM channels WHERE publishing_enabled IS NULL OR publishing_enabled<>0").all();
+      const owners=await env.DB.prepare("SELECT DISTINCT user_id FROM oxide_channel_deliveries WHERE upload_id=?").bind(uploadId).all();
       for(const row of owners.results||[])await sendUserNotice(env,row.user_id,"failure",null,null,error?.message||"تعذر إكمال عملية النشر");
      }catch(noticeError){console.error("Could not send failure notices",String(noticeError?.message||noticeError));}
     }
-    if(uploadId){try{await env.DB.prepare("UPDATE oxide_uploads SET status='failed' WHERE upload_id=?").bind(uploadId).run();}catch{}}
     console.error("OXIDE job exhausted queue retries",uploadId,"attempts",attempts);
    }else{
     if(uploadId){try{await env.DB.prepare("UPDATE oxide_uploads SET status='queued' WHERE upload_id=?").bind(uploadId).run();}catch{}}

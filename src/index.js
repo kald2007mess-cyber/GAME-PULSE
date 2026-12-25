@@ -138,7 +138,7 @@ async function sendUserNotice(env,id,kind,job,channel,reason,downloadUrl){
  const url=downloadUrl||await getYotoDownloadLink(job,env,id).catch(()=>null);
  await api(env.BOT_TOKEN,"sendMessage",{chat_id:id,text:body,reply_markup:url?betaDownloadMarkup(job,url):undefined}).catch(()=>null);
 }
-async function notificationSettingsMenu(env,chat,id,lang){
+async function notificationSettingsMenu(env,chat,id,lang,editMessage=null){
  const p=await notificationSettings(env,id),ar=lang==="ar",ru=lang==="ru",tr=lang==="tr";
  const labels=[
   ["publish_success",ar?"إشعار نجاح النشر":ru?"Уведомление об успешной публикации":tr?"Başarılı yayın bildirimi":"Publishing success notification",p.publish_success],
@@ -149,7 +149,8 @@ async function notificationSettingsMenu(env,chat,id,lang){
  rows.push([{text:ar?"⬅️ رجوع":ru?"⬅️ Назад":tr?"⬅️ Geri":"⬅️ Back",callback_data:"settings:open",style:"danger"}]);
  const heading=ar?"🔔 الإشعارات":ru?"🔔 Настройки уведомлений":tr?"🔔 Bildirim ayarları":"🔔 Notification settings";
  const description=ar?"من هنا يمكنك التحكم في الإشعارات التي تصلك من بوت GAME-PULSE، وتفعيل أو إيقاف كل إشعار بشكل مستقل:\n\n🔔 إشعار نجاح النشر: يصلك عند نشر إصدار بيتا في إحدى القنوات بنجاح.\n\n🔔 إشعار تحديث جديد: يصلك عند إصدار تحديث جديد، مع رقم الإصدار والمميزات وزر التنزيل.\n\n🔔 إشعار فشل النشر: يصلك عند فشل عملية النشر لمعرفة أن هناك مشكلة.\n\nيمكنك تغيير حالة كل إشعار في أي وقت، دون التأثير على الإشعارات الأخرى.":"";
- return send(env,chat,heading+(description?"\n\n"+description:""),inline(rows));
+ const body=heading+(description?"\n\n"+description:"");
+ return editMessage?replaceScreen(env,chat,editMessage,body,inline(rows)):send(env,chat,body,inline(rows));
 }
 async function send(env, chat_id, text, reply_markup, extra={}) {
  await ensureUiSchema(env);
@@ -271,7 +272,7 @@ async function channelSettings(env,chat,id,channelId,lang){
  }
  return send(env,chat,body,inline(rows));
 }
-async function settingsMenu(env,chat,id,lang){
+async function settingsMenu(env,chat,id,lang,editMessage=null){
  const ar=lang==="ar",ru=lang==="ru",tr=lang==="tr";
  const title=ar?"⚙️ إعدادات GAME PULSE":ru?"⚙️ Настройки GAME PULSE":tr?"⚙️ GAME PULSE Ayarları":"⚙️ GAME PULSE Settings";
  const description=ar
@@ -285,12 +286,14 @@ async function settingsMenu(env,chat,id,lang){
  const auto=ar?"⚡ النشر التلقائي":ru?"⚡ Автоматическая публикация":tr?"⚡ Otomatik yayın":"⚡ Automatic publishing";
  const notices=ar?"🔔 الإشعارات":ru?"🔔 Уведомления":tr?"🔔 Bildirimler":"🔔 Notifications";
  const back=ar?"⬅️ رجوع":ru?"⬅️ Назад":tr?"⬅️ Geri":"⬅️ Back";
- return send(env,chat,title+"\n\n"+description,inline([
+ const body=title+"\n\n"+description;
+ const markup=inline([
   [{text:edit,callback_data:"settings:edit:pending",style:"primary"}],
   [{text:auto,callback_data:"settings:auto:pending",style:"primary"}],
   [{text:notices,callback_data:"settings:notifications",style:"primary"}],
   [{text:back,callback_data:"menu:home",style:"danger"}]
- ]));
+ ]);
+ return editMessage?replaceScreen(env,chat,editMessage,body,markup):send(env,chat,body,markup);
 }
 async function editPostSettings(env,chat,id,lang,editMessage=null){
  await ensureIngestTables(env);
@@ -317,7 +320,8 @@ async function editPostSettings(env,chat,id,lang,editMessage=null){
   [{text:lang==="ar"?"👁️ معاينة":lang==="ru"?"👁️ Предпросмотр":"👁️ Preview",callback_data:"postedit:preview",style:"primary"}],
   [{text:lang==="ar"?"⬅️ رجوع":lang==="ru"?"⬅️ Назад":"⬅️ Back",callback_data:"settings:open",style:"danger"}]
  ];
- const result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:image,caption:post.slice(0,1024),parse_mode:"HTML",reply_markup:inline(rows)});
+ if(editMessage?.message_id)await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:editMessage.message_id}).catch(()=>null);
+  const result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:image,caption:post.slice(0,1024),parse_mode:"HTML",reply_markup:inline(rows)});
  if(result?.ok&&result.result?.message_id)await env.DB.prepare("UPDATE users SET ui_message_id=? WHERE user_id=?").bind(result.result.message_id,id).run().catch(()=>null);
  return result;
 }
@@ -541,8 +545,8 @@ async function processUpdate(update,env){
   if(data.startsWith("beta:channel:"))return confirmCurrentBetaChannel(env,chat,id,data.slice("beta:channel:".length),cb.message,lang);
   if(data.startsWith("beta:here:"))return sendCurrentBetaHere(env,chat,id,data.slice("beta:here:".length),lang,cb.message);
   if(data.startsWith("beta:confirm:"))return publishCurrentBetaForUser(env,chat,id,data.slice("beta:confirm:".length),lang);
-  if(data==="settings:home"||data==="settings:open")return settingsMenu(env,chat,id,lang);
-  if(data==="settings:notifications")return notificationSettingsMenu(env,chat,id,lang);
+  if(data==="settings:home"||data==="settings:open")return settingsMenu(env,chat,id,lang,cb.message);
+  if(data==="settings:notifications")return notificationSettingsMenu(env,chat,id,lang,cb.message);
   if(data==="settings:edit:pending")return editPostSettings(env,chat,id,lang,cb.message);
   if(data==="postedit:preview"){
    await ensureIngestTables(env);
@@ -565,7 +569,8 @@ async function processUpdate(update,env){
     [{text:rendered?rendered.buttonText:"🧪 BETA / "+job.version+" 📥",callback_data:"postedit:preview:beta:noaction",style:"success"}],
     [{text:lang==="ar"?"⬅️ خروج من المعاينة":lang==="ru"?"⬅️ Выйти из предпросмотра":"⬅️ Exit preview",callback_data:"postedit:exit",style:"danger"}]
    ]);
-   const result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:image,caption:post.slice(0,1024),parse_mode:"HTML",reply_markup:markup});
+   await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:cb.message.message_id}).catch(()=>null);
+    const result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:image,caption:post.slice(0,1024),parse_mode:"HTML",reply_markup:markup});
    if(result?.ok&&result.result?.message_id)await env.DB.prepare("UPDATE users SET ui_message_id=? WHERE user_id=?").bind(result.result.message_id,id).run().catch(()=>null);
    return result;
   }
@@ -597,11 +602,10 @@ async function processUpdate(update,env){
   }
   if(data.startsWith("notifications:toggle:")){
    const key=data.split(":")[2],allowed=["publish_success","new_release","publish_failure"];
-   if(!allowed.includes(key))return notificationSettingsMenu(env,chat,id,lang);
+   if(!allowed.includes(key))return notificationSettingsMenu(env,chat,id,lang,cb.message);
    const current=await notificationSettings(env,id),next=current[key]?0:1;
    await env.DB.prepare("UPDATE user_notification_settings SET "+key+"=? WHERE user_id=?").bind(next,id).run();
-   await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:cb.message.message_id}).catch(()=>null);
-   return notificationSettingsMenu(env,chat,id,lang);
+   return notificationSettingsMenu(env,chat,id,lang,cb.message);
   }
   if(data==="support:home"){
    await env.DB.prepare("UPDATE users SET state='support_wait',state_data=NULL WHERE user_id=?").bind(id).run();

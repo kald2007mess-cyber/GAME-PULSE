@@ -105,7 +105,7 @@ async function replaceScreen(env,chat,oldMessage,text,markup){
 }
 function inline(rows){return {inline_keyboard:rows};}
 function betaDownloadMarkup(job,origin="https://game-pulse.kald2007mess.workers.dev") {
- return inline([[{text:"🧪 BETA / الإصدار الحالي",url:String(origin).replace(/\\/$/,"")+"/download/"+job.download_token,style:"success"}]]);
+ return inline([[{text:"🧪 BETA / الإصدار الحالي",url:String(origin)+"/download/"+job.download_token,style:"success"}]]);
 }
 function langButtons(){return inline([[{text:"🇺🇸 English",callback_data:"lang:en",style:"primary"}],[{text:"🇷🇺 Русский",callback_data:"lang:ru",style:"primary"}],[{text:"🇩🇿 العربية",callback_data:"lang:ar",style:"primary"}],[{text:"🇹🇷 Türkçe",callback_data:"lang:tr",style:"primary"}]]);}
 async function mainMenuButtons(env,lang){

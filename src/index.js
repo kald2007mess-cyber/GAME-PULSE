@@ -353,10 +353,12 @@ async function confirmCurrentBetaChannel(env,chat,id,uploadId,message,lang){
  const names=targets.map(c=>c.username?"@"+c.username:(c.title||"Telegram")).join("، ");
  const question=lang==="ar"?"هل أنت متأكد من نشر المنشور في قناة "+names+"؟":lang==="ru"?"Вы уверены, что хотите опубликовать этот пост в канале "+names+"?":lang==="tr"?"Bu gönderiyi şu kanallarda yayınlamak istediğinizden emin misiniz: "+names+"?":"Are you sure you want to publish this post to: "+names+"?";
  await api(env.BOT_TOKEN,"editMessageReplyMarkup",{chat_id:chat,message_id:message.message_id,reply_markup:inline([])}).catch(()=>null);
- return api(env.BOT_TOKEN,"sendMessage",{chat_id:chat,text:question,reply_markup:inline([
+ const prompt=await api(env.BOT_TOKEN,"sendMessage",{chat_id:chat,text:question,reply_markup:inline([
   [{text:lang==="ar"?"نعم ✅":lang==="ru"?"Да ✅":lang==="tr"?"Evet ✅":"Yes ✅",callback_data:"beta:confirm:"+uploadId,style:"success"}],
   [{text:lang==="ar"?"إلغاء ❌":lang==="ru"?"Отмена ❌":lang==="tr"?"İptal ❌":"Cancel ❌",callback_data:"beta:cancel",style:"danger"}]
  ])});
+ if(prompt?.ok&&prompt.result?.message_id)await env.DB.prepare("UPDATE users SET ui_message_id=? WHERE user_id=?").bind(prompt.result.message_id,chat).run().catch(()=>null);
+ return prompt;
 }
 async function sendCurrentBetaHere(env,chat,id,uploadId,lang,message){
  await ensureIngestTables(env);

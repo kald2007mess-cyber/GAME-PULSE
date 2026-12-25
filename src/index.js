@@ -159,10 +159,7 @@ async function send(env, chat_id, text, reply_markup, extra={}) {
  if(result?.ok&&result.result?.message_id)await env.DB.prepare("UPDATE users SET ui_message_id=? WHERE user_id=?").bind(result.result.message_id,chat_id).run().catch(()=>null);
  return result;
 }
-async function replaceScreen(env,chat,oldMessage,text,markup){
- if(oldMessage?.message_id)await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:oldMessage.message_id}).catch(()=>null);
- return send(env,chat,text,markup);
-}
+async function replaceScreen(env,chat,oldMessage,text,markup,extra={}){\n if(oldMessage?.message_id)await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:oldMessage.message_id}).catch(()=>null);\n return send(env,chat,text,markup,extra);\n}
 function inline(rows){return {inline_keyboard:rows};}
 function betaDownloadMarkup(job,downloadUrl) {
  const url=String(downloadUrl||"");
@@ -577,12 +574,17 @@ async function processUpdate(update,env){
   if(data==="postedit:default"){await env.DB.prepare("DELETE FROM user_post_customizations WHERE user_id=?").bind(id).run();return editPostSettings(env,chat,id,lang,cb.message);}
   if(data==="postedit:edit"){
    const body=lang==="ar"
-    ?"✏️ كيفية إنشاء منشور مخصص\n\nاكتب نص المنشور بالطريقة التي تريد ظهورها، واستعمل الرموز التالية:\n\n{A} = رقم الإصدار\n{B} = مميزات التحديث\n\nأي عبارة تضعها بين الأقواس العادية ( ) تتحول إلى زر يفتح رابط التنزيل.\n\nمثال:\n\nأوكسيد سيرفر...\nالإصدار الجديد هو: {A}\n\nما الجديد؟\n{B}\n\nالتنزيل من هنا: (اضغط هنا)\n\nسيتم استبدال {A} و{B} تلقائياً ببيانات التحديث، وستصبح عبارة «اضغط هنا» زر التنزيل."
+    ?"✏️ <b>إنشاء منشور مخصص</b>\n\n🧩 <b>الرموز المتاحة:</b>\n{A} — رقم الإصدار تلقائياً\n{B} — مميزات التحديث تلقائياً\n\n🔗 <b>زر التنزيل:</b> ضع العبارة بين قوسين عاديين ( ) لتتحول إلى زر يفتح رابط التحميل.\n\n💡 <b>مثال على شكل المنشور:</b>\n<blockquote>🚀 تحديث جديد للعبة OXIDE!\n\n🧪 الإصدار: {A}\n\n✨ ما الجديد؟\n{B}\n\n📥 التنزيل من هنا: (اضغط هنا)</blockquote>\n\n👇 اضغط على أزرار الرموز لنسخها مباشرة."
     :lang==="ru"
-    ?"✏️ Создание публикации\n\n{A} — номер версии\n{B} — список изменений\n\nТекст в круглых скобках ( ) станет кнопкой со ссылкой на скачивание.\n\nПример:\nНовая версия: {A}\nЧто нового:\n{B}\nСкачать: (Нажмите здесь)"
-    :"✏️ Create a custom post\n\n{A} = version number\n{B} = update features\n\nText inside parentheses ( ) becomes the download button.\n\nExample:\nNew version: {A}\nWhat’s new:\n{B}\nDownload here: (Click here)";
+    ?"✏️ <b>Создание публикации</b>\n\n🧩 <b>Доступные обозначения:</b>\n{A} — номер версии\n{B} — список изменений\n\n🔗 Текст в круглых скобках ( ) станет кнопкой скачивания.\n\n💡 <b>Пример:</b>\n<blockquote>🚀 Новое обновление OXIDE!\n\n🧪 Версия: {A}\n\n✨ Что нового?\n{B}\n\n📥 Скачать: (Нажмите здесь)</blockquote>\n\n👇 Нажмите кнопки ниже, чтобы скопировать обозначения."
+    :"✏️ <b>Create a custom post</b>\n\n🧩 <b>Available symbols:</b>\n{A} — version number\n{B} — update features\n\n🔗 Text inside parentheses ( ) becomes the download button.\n\n💡 <b>Example:</b>\n<blockquote>🚀 New OXIDE update!\n\n🧪 Version: {A}\n\n✨ What’s new?\n{B}\n\n📥 Download here: (Click here)</blockquote>\n\n👇 Tap the buttons below to copy the symbols.";
+   const copyRows=[
+    [{text:"📋 نسخ {A}",copy_text:{text:"{A}"},style:"primary"},{text:"📋 نسخ {B}",copy_text:{text:"{B}"},style:"primary"}],
+    [{text:"🔗 نسخ مثال زر التنزيل",copy_text:{text:"(اضغط هنا)"},style:"primary"}],
+    [{text:lang==="ar"?"⬅️ رجوع":lang==="ru"?"⬅️ Назад":"⬅️ Back",callback_data:"settings:edit:pending",style:"danger"}]
+   ];
    await env.DB.prepare("UPDATE users SET state='post_custom_text',state_data=NULL WHERE user_id=?").bind(id).run();
-   return replaceScreen(env,chat,cb.message,body+"\n\n📩 أرسل الآن نص المنشور الذي تريد استخدامه.",inline([[{text:lang==="ar"?"⬅️ رجوع":lang==="ru"?"⬅️ Назад":"⬅️ Back",callback_data:"settings:edit:pending",style:"danger"}]]));
+   return replaceScreen(env,chat,cb.message,body+"\n\n📩 أرسل الآن نص المنشور الذي تريد استخدامه.",inline(copyRows),{parse_mode:"HTML"});
   }
   if(data.startsWith("postedit:"))return editPostSettings(env,chat,id,lang,cb.message);
   if(data==="settings:auto"||data==="settings:auto:pending")return automaticPublishingSettings(env,chat,id,lang,cb.message);

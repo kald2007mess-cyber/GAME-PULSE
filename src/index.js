@@ -828,15 +828,15 @@ async function getYotoDownloadLink(job,env,userId) {
 }
 function buildOxidePost(version,notes,link,extraText,template){
  const safeVersion=htmlEscape(version);
- const formattedNotes=(notes||"No details provided").replace(/\\s*(?=(?:🚙|📱|🔔|⚔️))/gu,"\\n").trim();
+ const formattedNotes=(notes||"No details provided").replace(/\s*(?=(?:🚙|📱|🔔|⚔️))/gu,"\n").trim();
  const safeNotes=htmlEscape(formattedNotes);
  const safeLink=htmlEscape(link);
  const android='<a href="'+safeLink+'">ANDROID</a>';
  if(typeof template==="string"&&template.trim()){
   return template.trim()
-   .replace(/\\/إصدار|\\{\\{\\s*version\\s*\\}\\}/giu,safeVersion)
-   .replace(/\\/مميزات|\\{\\{\\s*notes\\s*\\}\\}/giu,"<blockquote>"+safeNotes+"</blockquote>")
-   .replace(/\\/رابط|\\{\\{\\s*link\\s*\\}\\}/giu,android)
+   .replace(/\/إصدار|\{\{\s*version\s*\}\}/giu,safeVersion)
+   .replace(/\/مميزات|\{\{\s*notes\s*\}\}/giu,"<blockquote>"+safeNotes+"</blockquote>")
+   .replace(/\/رابط|\{\{\s*link\s*\}\}/giu,android)
    .slice(0,3900);
  }
  const body=[
@@ -856,7 +856,7 @@ function buildOxidePost(version,notes,link,extraText,template){
   "",
   "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
   "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
- ].join("\\n");
+ ].join("\n");
  return body.slice(0,3900);
 }
 async function processOxideUpload(uploadId,env,origin){

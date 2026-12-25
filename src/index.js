@@ -330,7 +330,7 @@ async function previewCurrentBeta(env,chat,id,lang){
  const body=post+"\n\n📢 "+(lang==="ar"?"القنوات التي ستستقبل المنشور: ":"Channels to receive this post: ")+(targets.length-skipped)+"\n⏭️ "+(lang==="ar"?"سيتم تجاوز القنوات المنشور فيها مسبقاً: ":"Already published channels will be skipped: ")+skipped;
  const prior=await env.DB.prepare("SELECT ui_message_id FROM users WHERE user_id=?").bind(chat).first().catch(()=>null);
  if(prior?.ui_message_id)await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:prior.ui_message_id}).catch(()=>null);
- const rows=[[{text:"قبول ✅",callback_data:"beta:accept:"+job.upload_id,style:"success"}],[{text:"إلغاء ❎",callback_data:"beta:cancel",style:"danger"}]];
+ const rows=[[{text:lang==="ar"?"إرسال في قناة":lang==="ru"?"Отправить в канал":lang==="tr"?"Kanala gönder":"Send to channel",callback_data:"beta:channel:"+job.upload_id,style:"primary"}],[{text:lang==="ar"?"إرسال هنا":lang==="ru"?"Отправить сюда":lang==="tr"?"Buraya gönder":"Send here",callback_data:"beta:here:"+job.upload_id,style:"primary"}]];
  let result;
  if(body.length<=1024){
   result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:OXIDE_UPDATE_IMAGE_URL,caption:body,parse_mode:"HTML",reply_markup:inline(rows)});
@@ -342,6 +342,47 @@ async function previewCurrentBeta(env,chat,id,lang){
  result=await api(env.BOT_TOKEN,"sendMessage",{chat_id:chat,text:body,parse_mode:"HTML",reply_markup:inline(rows)});
  if(result?.ok&&result.result?.message_id)await env.DB.prepare("UPDATE users SET ui_message_id=? WHERE user_id=?").bind(result.result.message_id,chat).run().catch(()=>null);
  return result;
+}
+async function confirmCurrentBetaChannel(env,chat,id,uploadId,message,lang){
+ await ensureIngestTables(env);
+ const job=await env.DB.prepare("SELECT * FROM oxide_uploads WHERE upload_id=? AND status='complete'").bind(uploadId).first();
+ if(!job)return send(env,chat,"❌ This BETA version is no longer available.");
+ const result=await env.DB.prepare("SELECT title,username FROM channels WHERE user_id=? AND (publishing_enabled IS NULL OR publishing_enabled<>0) ORDER BY id").bind(id).all();
+ const targets=result.results||[];
+ if(!targets.length)return send(env,chat,lang==="ar"?"⚠️ لا توجد قنوات نشطة للنشر.":"⚠️ No active channels to publish to.");
+ const names=targets.map(c=>c.username?"@"+c.username:(c.title||"Telegram")).join("، ");
+ const question=lang==="ar"?"هل أنت متأكد من نشر المنشور في قناة "+names+"؟":lang==="ru"?"Вы уверены, что хотите опубликовать этот пост в канале "+names+"?":lang==="tr"?"Bu gönderiyi şu kanallarda yayınlamak istediğinizden emin misiniz: "+names+"?":"Are you sure you want to publish this post to: "+names+"?";
+ await api(env.BOT_TOKEN,"editMessageReplyMarkup",{chat_id:chat,message_id:message.message_id,reply_markup:inline([])}).catch(()=>null);
+ return api(env.BOT_TOKEN,"sendMessage",{chat_id:chat,text:question,reply_markup:inline([
+  [{text:lang==="ar"?"نعم ✅":lang==="ru"?"Да ✅":lang==="tr"?"Evet ✅":"Yes ✅",callback_data:"beta:confirm:"+uploadId,style:"success"}],
+  [{text:lang==="ar"?"إلغاء ❌":lang==="ru"?"Отмена ❌":lang==="tr"?"İptal ❌":"Cancel ❌",callback_data:"beta:cancel",style:"danger"}]
+ ])});
+}
+async function sendCurrentBetaHere(env,chat,id,uploadId,lang,message){
+ await ensureIngestTables(env);
+ const job=await env.DB.prepare("SELECT * FROM oxide_uploads WHERE upload_id=? AND status='complete'").bind(uploadId).first();
+ if(!job)return send(env,chat,"❌ This BETA version is no longer available.");
+ const account=await yotoAccount(env,id);
+ let storageUserId=id;
+ if(account){
+  if(!account.encrypted_key||!account.bot_id)throw new Error("Your Yoto account is incomplete. Reconnect Yoto before publishing.");
+  if(account.status==="paused")throw new Error("Your Yoto account is paused. Resume it before publishing.");
+ }else{
+  if(!env.ADMIN_ID)throw new Error("ADMIN_ID is not configured.");
+  storageUserId=Number(env.ADMIN_ID);
+ }
+ const link=await getYotoDownloadLink(job,env,storageUserId);
+ const post=buildOxidePost(job.version,job.notes,link,null,null);
+ await api(env.BOT_TOKEN,"editMessageReplyMarkup",{chat_id:chat,message_id:message.message_id,reply_markup:inline([])}).catch(()=>null);
+ let sent;
+ if(post.length<=1024)sent=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:OXIDE_UPDATE_IMAGE_URL,caption:post,parse_mode:"HTML"});
+ else{
+  const photo=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:OXIDE_UPDATE_IMAGE_URL});
+  if(!photo?.ok)throw new Error(photo?.description||"Could not send BETA image to this chat");
+  sent=await api(env.BOT_TOKEN,"sendMessage",{chat_id:chat,text:post,parse_mode:"HTML",disable_web_page_preview:false});
+ }
+ if(!sent?.ok)throw new Error(sent?.description||"Could not send BETA post to this chat");
+ return send(env,chat,lang==="ar"?"✅ تم إرسال منشور BETA إلى محادثتك هنا.":"✅ The BETA post was sent to this chat.");
 }
 async function publishCurrentBetaForUser(env,chat,id,uploadId,lang){
  await ensureIngestTables(env);
@@ -399,7 +440,9 @@ async function processUpdate(update,env){
   if(data==="menu:home")return replaceScreen(env,chat,cb.message,homeText(lang),await mainMenuButtons(env,lang));
   if(data==="beta:current")return previewCurrentBeta(env,chat,id,lang);
   if(data==="beta:cancel")return replaceScreen(env,chat,cb.message,homeText(lang),await mainMenuButtons(env,lang));
-  if(data.startsWith("beta:accept:"))return publishCurrentBetaForUser(env,chat,id,data.slice("beta:accept:".length),lang);
+  if(data.startsWith("beta:channel:"))return confirmCurrentBetaChannel(env,chat,id,data.slice("beta:channel:".length),cb.message,lang);
+  if(data.startsWith("beta:here:"))return sendCurrentBetaHere(env,chat,id,data.slice("beta:here:".length),lang,cb.message);
+  if(data.startsWith("beta:confirm:"))return publishCurrentBetaForUser(env,chat,id,data.slice("beta:confirm:".length),lang);
   if(data==="settings:home"||data==="settings:open")return settingsMenu(env,chat,id,lang);
   if(data==="support:home"){
    await env.DB.prepare("UPDATE users SET state='support_wait',state_data=NULL WHERE user_id=?").bind(id).run();

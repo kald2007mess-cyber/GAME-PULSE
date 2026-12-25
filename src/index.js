@@ -310,11 +310,8 @@ async function previewCurrentBeta(env,chat,id,lang){
  const channels=await env.DB.prepare("SELECT * FROM channels WHERE user_id=? AND (publishing_enabled IS NULL OR publishing_enabled<>0) ORDER BY id").bind(id).all();
  const targets=channels.results||[];
  if(!targets.length)return send(env,chat,lang==="ar"?"⚠️ أضف قناة وفعّل ذلك مجدداً.":lang==="ru"?"⚠️ Добавьте канал и снова включите публикацию.":"⚠️ Add a channel and enable publishing again.",inline([[{text:lang==="ar"?"رجوع":lang==="ru"?"Назад":"Back",callback_data:"menu:home",style:"primary"}]]));
- let skipped=0;
  for(const c of targets){
   await env.DB.prepare("INSERT OR IGNORE INTO oxide_channel_deliveries(upload_id,user_id,channel_id,status) VALUES(?,?,?,'pending')").bind(job.upload_id,id,c.id).run();
-  const prior=await env.DB.prepare("SELECT status FROM oxide_channel_deliveries WHERE upload_id=? AND user_id=? AND channel_id=?").bind(job.upload_id,id,c.id).first();
-  if(prior?.status==="published")skipped++;
  }
  const account=await yotoAccount(env,id);
  let storageUserId=id;
@@ -326,11 +323,7 @@ async function previewCurrentBeta(env,chat,id,lang){
   storageUserId=Number(env.ADMIN_ID);
  }
  const link=await getYotoDownloadLink(job,env,storageUserId);
- let previewChannel=null;
- for(const c of targets){
-  const prior=await env.DB.prepare("SELECT status FROM oxide_channel_deliveries WHERE upload_id=? AND user_id=? AND channel_id=?").bind(job.upload_id,id,c.id).first();
-  if(prior?.status!=="published"){previewChannel=c;break;}
- }
+ const previewChannel=targets[0]||null;
  const post=buildOxidePost(job.version,job.notes,link,previewChannel?.extra_text,previewChannel?.post_template);
  const body=post;
  const prior=await env.DB.prepare("SELECT ui_message_id FROM users WHERE user_id=?").bind(chat).first().catch(()=>null);
@@ -408,11 +401,9 @@ async function publishCurrentBetaForUser(env,chat,id,uploadId,lang){
   storageUserId=Number(env.ADMIN_ID);
  }
  const link=await getYotoDownloadLink(job,env,storageUserId);
- let published=0,skipped=0;
+ let published=0;
  for(const channel of targets){
   await env.DB.prepare("INSERT OR IGNORE INTO oxide_channel_deliveries(upload_id,user_id,channel_id,status) VALUES(?,?,?,'pending')").bind(uploadId,id,channel.id).run();
-  const prior=await env.DB.prepare("SELECT status FROM oxide_channel_deliveries WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,id,channel.id).first();
-  if(prior?.status==="published"){skipped++;continue;}
   const post=buildOxidePost(job.version,job.notes,link,channel.extra_text,channel.post_template);
   let result;
   if(post.length<=1024)result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:OXIDE_UPDATE_IMAGE_URL,caption:post,parse_mode:"HTML",reply_markup:betaDownloadMarkup(job,link)});
@@ -425,7 +416,7 @@ async function publishCurrentBetaForUser(env,chat,id,uploadId,lang){
   await env.DB.prepare("UPDATE oxide_channel_deliveries SET status='published' WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,id,channel.id).run();
   published++;
  }
- return send(env,chat,lang==="ar"?"✅ اكتمل النشر.\n📦 الإصدار: "+job.version+"\n📢 تم النشر في: "+published+" قناة\n⏭️ تم تجاوز المنشورات السابقة: "+skipped:"✅ Publishing completed.\nVersion: "+job.version+"\nPublished: "+published+"\nSkipped (already published): "+skipped);
+ return send(env,chat,lang==="ar"?"✅ اكتمل النشر من جديد.\n📦 الإصدار: "+job.version+"\n📢 تم إرسال المنشور إلى: "+published+" قناة":"✅ Published again.\nVersion: "+job.version+"\nSent to: "+published+" channels");
 }
 async function processUpdate(update,env){
  const msg=update.message,cb=update.callback_query;

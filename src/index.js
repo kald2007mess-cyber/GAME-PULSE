@@ -278,14 +278,10 @@ async function settingsMenu(env,chat,id,lang){
 }
 async function automaticPublishingSettings(env,chat,id,lang,editMessage=null){
  const ar=lang==="ar",ru=lang==="ru",tr=lang==="tr";
- const account=await yotoAccount(env,id);
  const q=await env.DB.prepare("SELECT id,title,username,publishing_enabled FROM channels WHERE user_id=? ORDER BY id DESC").bind(id).all();
- const yotoOn=!!(account?.encrypted_key&&account?.bot_id&&account.status!=="paused");
- const yotoLabel=ar?"حساب Yoto":ru?"Аккаунт Yoto":tr?"Yoto hesabı":"Yoto account";
- const on=ar?"🟢 ON":"🟢 ON",off=ar?"🔴 OFF":"🔴 OFF";
  const back=ar?"⬅️ رجوع":ru?"⬅️ Назад":tr?"⬅️ Geri":"⬅️ Back";
  const body=ar?"⚡ إعدادات النشر التلقائي\\n\\nاختر القنوات التي تسمح لها بالنشر التلقائي:":ru?"⚡ Настройки автоматической публикации\\n\\nВыберите каналы для автоматической публикации:":tr?"⚡ Otomatik yayın ayarları\\n\\nOtomatik yayın yapacak kanalları seçin:":"⚡ Automatic publishing settings\\n\\nChoose which channels can publish automatically:";
- const rows=[[{text:(yotoOn?on:off)+"  "+yotoLabel,callback_data:"settings:auto",style:yotoOn?"success":"danger"}]];
+ const rows=[];
  for(const c of q.results||[]){
   const title=c.title||(c.username?"@"+c.username:(ar?"قناة Telegram":"Telegram channel"));
   const active=c.publishing_enabled!==0;

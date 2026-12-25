@@ -280,7 +280,7 @@ async function automaticPublishingSettings(env,chat,id,lang,editMessage=null){
  const ar=lang==="ar",ru=lang==="ru",tr=lang==="tr";
  const q=await env.DB.prepare("SELECT id,title,username,publishing_enabled FROM channels WHERE user_id=? ORDER BY id DESC").bind(id).all();
  const back=ar?"⬅️ رجوع":ru?"⬅️ Назад":tr?"⬅️ Geri":"⬅️ Back";
- const body=ar?"⚡ إعدادات النشر التلقائي\\n\\nاختر القنوات التي تسمح لها بالنشر التلقائي:":ru?"⚡ Настройки автоматической публикации\\n\\nВыберите каналы для автоматической публикации:":tr?"⚡ Otomatik yayın ayarları\\n\\nOtomatik yayın yapacak kanalları seçin:":"⚡ Automatic publishing settings\\n\\nChoose which channels can publish automatically:";
+ const body=ar?"⚡ النشر التلقائي\\n\\nمن هنا يمكنك تفعيل أو إيقاف النشر التلقائي لكل قناة على حدة.\\n\\n⏸️ مفعّل: يتم نشر التحديثات تلقائياً.\\n▶️ متوقف: لن يتم نشر التحديثات تلقائياً.\\n\\nتحكّم بسهولة في نشر تحديثات BETA على قنواتك.":ru?"⚡ Настройки автоматической публикации\\n\\nВыберите каналы для автоматической публикации:":tr?"⚡ Otomatik yayın ayarları\\n\\nOtomatik yayın yapacak kanalları seçin:":"⚡ Automatic publishing settings\\n\\nChoose which channels can publish automatically:";
  const rows=[];
  for(const c of q.results||[]){
   const title=c.title||(c.username?"@"+c.username:(ar?"قناة Telegram":"Telegram channel"));

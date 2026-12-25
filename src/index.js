@@ -104,6 +104,9 @@ async function replaceScreen(env,chat,oldMessage,text,markup){
  return send(env,chat,text,markup);
 }
 function inline(rows){return {inline_keyboard:rows};}
+function betaDownloadMarkup(job,origin="https://game-pulse.kald2007mess.workers.dev") {
+ return inline([[{text:"🧪 BETA / الإصدار الحالي",url:String(origin).replace(/\\/$/,"")+"/download/"+job.download_token,style:"success"}]]);
+}
 function langButtons(){return inline([[{text:"🇺🇸 English",callback_data:"lang:en",style:"primary"}],[{text:"🇷🇺 Русский",callback_data:"lang:ru",style:"primary"}],[{text:"🇩🇿 العربية",callback_data:"lang:ar",style:"primary"}],[{text:"🇹🇷 Türkçe",callback_data:"lang:tr",style:"primary"}]]);}
 async function mainMenuButtons(env,lang){
   const latest=await env.DB.prepare("SELECT version FROM oxide_uploads WHERE status='complete' ORDER BY created_at DESC LIMIT 1").first().catch(()=>null);
@@ -286,11 +289,11 @@ async function publishLatestOxideForAdmin(env, adminId, chat) {
   const post = buildOxidePost(job.version,job.notes,central.url,channel.extra_text,channel.post_template);
   let result;
   if (post.length <= 1024) {
-   result = await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:OXIDE_UPDATE_IMAGE_URL,caption:post,parse_mode:"HTML"});
+   result = await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:OXIDE_UPDATE_IMAGE_URL,caption:post,parse_mode:"HTML",reply_markup:betaDownloadMarkup(job)});
   } else {
    const photoResult = await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:OXIDE_UPDATE_IMAGE_URL});
    if (!photoResult?.ok) throw new Error(photoResult?.description || "Telegram image publish failed");
-   result = await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.chat_id,text:post,parse_mode:"HTML",disable_web_page_preview:false});
+   result = await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.chat_id,text:post,parse_mode:"HTML",disable_web_page_preview:false,reply_markup:betaDownloadMarkup(job)});
   }
   if (!result?.ok) throw new Error(result?.description || "Telegram publish failed");
   await env.DB.prepare("UPDATE oxide_channel_deliveries SET status='published' WHERE upload_id=? AND user_id=? AND channel_id=?").bind(job.upload_id,adminId,channel.id).run();
@@ -377,11 +380,11 @@ async function sendCurrentBetaHere(env,chat,id,uploadId,lang,message){
  const post=buildOxidePost(job.version,job.notes,link,null,null);
  await api(env.BOT_TOKEN,"editMessageReplyMarkup",{chat_id:chat,message_id:message.message_id,reply_markup:inline([])}).catch(()=>null);
  let sent;
- if(post.length<=1024)sent=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:OXIDE_UPDATE_IMAGE_URL,caption:post,parse_mode:"HTML"});
+ if(post.length<=1024)sent=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:OXIDE_UPDATE_IMAGE_URL,caption:post,parse_mode:"HTML",reply_markup:betaDownloadMarkup(job)});
  else{
   const photo=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:OXIDE_UPDATE_IMAGE_URL});
   if(!photo?.ok)throw new Error(photo?.description||"Could not send BETA image to this chat");
-  sent=await api(env.BOT_TOKEN,"sendMessage",{chat_id:chat,text:post,parse_mode:"HTML",disable_web_page_preview:false});
+  sent=await api(env.BOT_TOKEN,"sendMessage",{chat_id:chat,text:post,parse_mode:"HTML",disable_web_page_preview:false,reply_markup:betaDownloadMarkup(job)});
  }
  if(!sent?.ok)throw new Error(sent?.description||"Could not send BETA post to this chat");
  return replaceScreen(env,chat,message,homeText(lang),await mainMenuButtons(env,lang));
@@ -410,11 +413,11 @@ async function publishCurrentBetaForUser(env,chat,id,uploadId,lang){
   if(prior?.status==="published"){skipped++;continue;}
   const post=buildOxidePost(job.version,job.notes,link,channel.extra_text,channel.post_template);
   let result;
-  if(post.length<=1024)result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:OXIDE_UPDATE_IMAGE_URL,caption:post,parse_mode:"HTML"});
+  if(post.length<=1024)result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:OXIDE_UPDATE_IMAGE_URL,caption:post,parse_mode:"HTML",reply_markup:betaDownloadMarkup(job)});
   else{
    const photoResult=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:OXIDE_UPDATE_IMAGE_URL});
    if(!photoResult?.ok)throw new Error(photoResult?.description||"Telegram image publish failed");
-   result=await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.chat_id,text:post,parse_mode:"HTML"});
+   result=await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.chat_id,text:post,parse_mode:"HTML",reply_markup:betaDownloadMarkup(job)});
   }
   if(!result?.ok)throw new Error(result?.description||"Telegram publish failed");
   await env.DB.prepare("UPDATE oxide_channel_deliveries SET status='published' WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,id,channel.id).run();
@@ -913,11 +916,11 @@ async function processOxideUpload(uploadId,env,origin){
 
   const post=buildOxidePost(job.version,job.notes,delivery.url,channel.extra_text,channel.post_template);
   let result;
-  if(post.length<=1024)result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:OXIDE_UPDATE_IMAGE_URL,caption:post,parse_mode:"HTML"});
+  if(post.length<=1024)result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:OXIDE_UPDATE_IMAGE_URL,caption:post,parse_mode:"HTML",reply_markup:betaDownloadMarkup(job)});
   else{
    const photoResult=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:OXIDE_UPDATE_IMAGE_URL});
    if(!photoResult?.ok)throw new Error(photoResult?.description||"Telegram image publish failed");
-   result=await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.chat_id,text:post,parse_mode:"HTML",disable_web_page_preview:false});
+   result=await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.chat_id,text:post,parse_mode:"HTML",disable_web_page_preview:false,reply_markup:betaDownloadMarkup(job)});
   }
   if(!result?.ok)throw new Error(result?.description||"Telegram channel publish failed");
   await env.DB.prepare("UPDATE oxide_channel_deliveries SET status='published' WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,ownerId,channel.id).run();

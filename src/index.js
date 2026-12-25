@@ -105,7 +105,7 @@ async function replaceScreen(env,chat,oldMessage,text,markup){
 }
 function inline(rows){return {inline_keyboard:rows};}
 function betaDownloadMarkup(job,origin="https://game-pulse.kald2007mess.workers.dev") {
- return inline([[{text:"🧪 BETA / الإصدار الحالي",url:String(origin)+"/download/"+job.download_token,style:"success"}]]);
+ return inline([[{text:"🧪 BETA / الإصدار الحالي",url:String(origin)+"/beta",style:"success"}]]);
 }
 function langButtons(){return inline([[{text:"🇺🇸 English",callback_data:"lang:en",style:"primary"}],[{text:"🇷🇺 Русский",callback_data:"lang:ru",style:"primary"}],[{text:"🇩🇿 العربية",callback_data:"lang:ar",style:"primary"}],[{text:"🇹🇷 Türkçe",callback_data:"lang:tr",style:"primary"}]]);}
 async function mainMenuButtons(env,lang){
@@ -937,6 +937,12 @@ async function processOxideUpload(uploadId,env,origin){
 export default {async fetch(request,env){
  const url=new URL(request.url);
  if(request.method==="GET"&&url.pathname==="/health")return json({ok:true,mode:"central-r2",r2_bound:!!env.OXIDE_FILES,queue_bound:!!env.OXIDE_UPLOAD_QUEUE,d1_bound:!!env.DB});
+ if(request.method==="GET"&&url.pathname==="/beta"){
+  await ensureIngestTables(env);
+  const latest=await env.DB.prepare("SELECT download_token FROM oxide_uploads WHERE status='complete' ORDER BY created_at DESC LIMIT 1").first();
+  if(!latest?.download_token)return new Response("No current BETA release is available",{status:404});
+  return Response.redirect(url.origin+"/download/"+latest.download_token,302);
+ }
  if(request.method==="GET"&&url.pathname.startsWith("/download/"))return handleDownload(request,env,url);
  if(url.pathname.startsWith("/ingest/"))return handleIngest(request,env,url);
  if(request.method==="GET"&&url.pathname==="/setup"){

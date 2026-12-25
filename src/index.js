@@ -320,8 +320,10 @@ async function editPostSettings(env,chat,id,lang,editMessage=null){
   [{text:lang==="ar"?"👁️ معاينة":lang==="ru"?"👁️ Предпросмотр":"👁️ Preview",callback_data:"postedit:preview",style:"primary"}],
   [{text:lang==="ar"?"⬅️ رجوع":lang==="ru"?"⬅️ Назад":"⬅️ Back",callback_data:"settings:open",style:"danger"}]
  ];
- if(editMessage?.message_id)await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:editMessage.message_id}).catch(()=>null);
-  const result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:image,caption:post.slice(0,1024),parse_mode:"HTML",reply_markup:inline(rows)});
+ const previousUi=await env.DB.prepare("SELECT ui_message_id FROM users WHERE user_id=?").bind(id).first().catch(()=>null);
+ const previousMessageId=editMessage?.message_id||previousUi?.ui_message_id;
+ if(previousMessageId)await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:previousMessageId}).catch(()=>null);
+ const result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:image,caption:post.slice(0,1024),parse_mode:"HTML",reply_markup:inline(rows)});
  if(result?.ok&&result.result?.message_id)await env.DB.prepare("UPDATE users SET ui_message_id=? WHERE user_id=?").bind(result.result.message_id,id).run().catch(()=>null);
  return result;
 }

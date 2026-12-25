@@ -302,45 +302,57 @@ async function previewCurrentBeta(env,chat,id,lang){
  await ensureIngestTables(env);
  const job=await env.DB.prepare("SELECT * FROM oxide_uploads WHERE status='complete' ORDER BY created_at DESC LIMIT 1").first();
  if(!job)return send(env,chat,lang==="ar"?"⚠️ لا يوجد إصدار BETA مكتمل ومتاح حالياً.":lang==="ru"?"⚠️ Нет доступной завершённой BETA-версии.":"⚠️ No completed BETA version is currently available.");
- const channels=await env.DB.prepare("SELECT * FROM channels WHERE user_id=? AND (publishing_enabled IS NULL OR publishing_enabled<>0) ORDER BY id").bind(id).all();
- const targets=channels.results||[];
- if(!targets.length)return send(env,chat,lang==="ar"?"⚠️ أضف قناة وفعّل ذلك مجدداً.":lang==="ru"?"⚠️ Добавьте канал и снова включите публикацию.":"⚠️ Add a channel and enable publishing again.",inline([[{text:lang==="ar"?"رجوع":lang==="ru"?"Назад":"Back",callback_data:"menu:home",style:"primary"}]]));
- let skipped=0;
- for(const c of targets){
-  await env.DB.prepare("INSERT OR IGNORE INTO oxide_channel_deliveries(upload_id,user_id,channel_id,status) VALUES(?,?,?,'pending')").bind(job.upload_id,id,c.id).run();
-  const prior=await env.DB.prepare("SELECT status FROM oxide_channel_deliveries WHERE upload_id=? AND user_id=? AND channel_id=?").bind(job.upload_id,id,c.id).first();
-  if(prior?.status==="published")skipped++;
- }
  const account=await yotoAccount(env,id);
  let storageUserId=id;
  if(account){
-  if(!account.encrypted_key||!account.bot_id)throw new Error("Your Yoto account is incomplete. Reconnect Yoto before publishing.");
-  if(account.status==="paused")throw new Error("Your Yoto account is paused. Resume it before publishing.");
+  if(!account.encrypted_key||!account.bot_id)throw new Error("Your Yoto account is incomplete. Reconnect Yoto before previewing.");
+  if(account.status==="paused")throw new Error("Your Yoto account is paused. Resume it before previewing.");
  }else{
   if(!env.ADMIN_ID)throw new Error("ADMIN_ID is not configured for users without their own Yoto account.");
   storageUserId=Number(env.ADMIN_ID);
  }
  const link=await getYotoDownloadLink(job,env,storageUserId);
- let previewChannel=null;
- for(const c of targets){
-  const prior=await env.DB.prepare("SELECT status FROM oxide_channel_deliveries WHERE upload_id=? AND user_id=? AND channel_id=?").bind(job.upload_id,id,c.id).first();
-  if(prior?.status!=="published"){previewChannel=c;break;}
- }
- const post=buildOxidePost(job.version,job.notes,link,previewChannel?.extra_text,previewChannel?.post_template);
- const body=post+"\n\n📢 "+(lang==="ar"?"القنوات التي ستستقبل المنشور: ":"Channels to receive this post: ")+(targets.length-skipped)+"\n⏭️ "+(lang==="ar"?"سيتم تجاوز القنوات المنشور فيها مسبقاً: ":"Already published channels will be skipped: ")+skipped;
+ const channel=await env.DB.prepare("SELECT * FROM channels WHERE user_id=? AND (publishing_enabled IS NULL OR publishing_enabled<>0) ORDER BY id LIMIT 1").bind(id).first();
+ const post=buildOxidePost(job.version,job.notes,link,channel?.extra_text,channel?.post_template);
+ const rows=[[{text:"📢 نشر للقناة",callback_data:"beta:publish:"+job.upload_id,style:"success"}],[{text:"✉️ إرسال هنا",callback_data:"beta:send:"+job.upload_id,style:"primary"}]];
  const prior=await env.DB.prepare("SELECT ui_message_id FROM users WHERE user_id=?").bind(chat).first().catch(()=>null);
  if(prior?.ui_message_id)await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:prior.ui_message_id}).catch(()=>null);
- const rows=[[{text:"قبول ✅",callback_data:"beta:accept:"+job.upload_id,style:"success"}],[{text:"إلغاء ❎",callback_data:"beta:cancel",style:"danger"}]];
  let result;
- if(body.length<=1024){
-  result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:OXIDE_UPDATE_IMAGE_URL,caption:body,parse_mode:"HTML",reply_markup:inline(rows)});
+ if(post.length<=1024){
+  result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:OXIDE_UPDATE_IMAGE_URL,caption:post,parse_mode:"HTML",reply_markup:inline(rows)});
   if(result?.ok&&result.result?.message_id)await env.DB.prepare("UPDATE users SET ui_message_id=? WHERE user_id=?").bind(result.result.message_id,chat).run().catch(()=>null);
   return result;
  }
  const photo=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:OXIDE_UPDATE_IMAGE_URL,caption:lang==="ar"?"🧪 معاينة إصدار BETA الحالي":"🧪 Current BETA version preview"});
  if(!photo?.ok)throw new Error(photo?.description||"Could not send BETA preview image");
- result=await api(env.BOT_TOKEN,"sendMessage",{chat_id:chat,text:body,parse_mode:"HTML",reply_markup:inline(rows)});
+ result=await api(env.BOT_TOKEN,"sendMessage",{chat_id:chat,text:post,parse_mode:"HTML",reply_markup:inline(rows)});
  if(result?.ok&&result.result?.message_id)await env.DB.prepare("UPDATE users SET ui_message_id=? WHERE user_id=?").bind(result.result.message_id,chat).run().catch(()=>null);
+ return result;
+}
+async function sendCurrentBetaHere(env,chat,id,uploadId,lang){
+ await ensureIngestTables(env);
+ const job=await env.DB.prepare("SELECT * FROM oxide_uploads WHERE upload_id=? AND status='complete'").bind(uploadId).first();
+ if(!job)return send(env,chat,"❌ This BETA version is no longer available.");
+ const account=await yotoAccount(env,id);
+ let storageUserId=id;
+ if(account){
+  if(!account.encrypted_key||!account.bot_id)throw new Error("Your Yoto account is incomplete. Reconnect Yoto before sending.");
+  if(account.status==="paused")throw new Error("Your Yoto account is paused. Resume it before sending.");
+ }else{
+  if(!env.ADMIN_ID)throw new Error("ADMIN_ID is not configured.");
+  storageUserId=Number(env.ADMIN_ID);
+ }
+ const link=await getYotoDownloadLink(job,env,storageUserId);
+ const channel=await env.DB.prepare("SELECT * FROM channels WHERE user_id=? AND (publishing_enabled IS NULL OR publishing_enabled<>0) ORDER BY id LIMIT 1").bind(id).first();
+ const post=buildOxidePost(job.version,job.notes,link,channel?.extra_text,channel?.post_template);
+ let result;
+ if(post.length<=1024)result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:OXIDE_UPDATE_IMAGE_URL,caption:post,parse_mode:"HTML"});
+ else{
+  const photo=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:OXIDE_UPDATE_IMAGE_URL,caption:lang==="ar"?"⚡ تحديث OXIDE BETA":"⚡ OXIDE BETA update"});
+  if(!photo?.ok)throw new Error(photo?.description||"Could not send BETA image");
+  result=await api(env.BOT_TOKEN,"sendMessage",{chat_id:chat,text:post,parse_mode:"HTML",disable_web_page_preview:false});
+ }
+ if(!result?.ok)throw new Error(result?.description||"Could not send BETA post privately");
  return result;
 }
 async function publishCurrentBetaForUser(env,chat,id,uploadId,lang){
@@ -349,7 +361,7 @@ async function publishCurrentBetaForUser(env,chat,id,uploadId,lang){
  if(!job)return send(env,chat,"❌ This BETA version is no longer available.");
  const channels=await env.DB.prepare("SELECT * FROM channels WHERE user_id=? AND (publishing_enabled IS NULL OR publishing_enabled<>0) ORDER BY id").bind(id).all();
  const targets=channels.results||[];
- if(!targets.length)return send(env,chat,lang==="ar"?"⚠️ لا توجد قنوات نشطة للنشر.":"⚠️ No active channels to publish to.");
+  if(!targets.length)return api(env.BOT_TOKEN,"sendMessage",{chat_id:chat,text:lang==="ar"?"⚠️ لا توجد قنوات نشطة للنشر.":"⚠️ No active channels to publish to."});
  const account=await yotoAccount(env,id);
  let storageUserId=id;
  if(account){
@@ -360,8 +372,12 @@ async function publishCurrentBetaForUser(env,chat,id,uploadId,lang){
   storageUserId=Number(env.ADMIN_ID);
  }
  const link=await getYotoDownloadLink(job,env,storageUserId);
+ const me=await api(env.BOT_TOKEN,"getMe",{});
+ if(!me?.ok)throw new Error("Could not verify the bot account before publishing.");
  let published=0,skipped=0;
  for(const channel of targets){
+  const member=await api(env.BOT_TOKEN,"getChatMember",{chat_id:channel.chat_id,user_id:me.result.id});
+  if(!member?.ok||!["administrator","creator"].includes(member.result?.status)||member.result?.can_post_messages===false)throw new Error("The bot no longer has administrator posting permission in channel "+channel.title);
   await env.DB.prepare("INSERT OR IGNORE INTO oxide_channel_deliveries(upload_id,user_id,channel_id,status) VALUES(?,?,?,'pending')").bind(uploadId,id,channel.id).run();
   const prior=await env.DB.prepare("SELECT status FROM oxide_channel_deliveries WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,id,channel.id).first();
   if(prior?.status==="published"){skipped++;continue;}
@@ -377,7 +393,7 @@ async function publishCurrentBetaForUser(env,chat,id,uploadId,lang){
   await env.DB.prepare("UPDATE oxide_channel_deliveries SET status='published' WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,id,channel.id).run();
   published++;
  }
- return send(env,chat,lang==="ar"?"✅ اكتمل النشر.\n📦 الإصدار: "+job.version+"\n📢 تم النشر في: "+published+" قناة\n⏭️ تم تجاوز المنشورات السابقة: "+skipped:"✅ Publishing completed.\nVersion: "+job.version+"\nPublished: "+published+"\nSkipped (already published): "+skipped);
+  return api(env.BOT_TOKEN,"sendMessage",{chat_id:chat,text:lang==="ar"?"✅ اكتمل النشر.\n📦 الإصدار: "+job.version+"\n📢 تم النشر في: "+published+" قناة\n⏭️ تم تجاوز المنشورات السابقة: "+skipped:"✅ Publishing completed.\nVersion: "+job.version+"\nPublished: "+published+"\nSkipped (already published): "+skipped});
 }
 async function processUpdate(update,env){
  const msg=update.message,cb=update.callback_query;
@@ -398,8 +414,18 @@ async function processUpdate(update,env){
   }
   if(data==="menu:home")return replaceScreen(env,chat,cb.message,homeText(lang),await mainMenuButtons(env,lang));
   if(data==="beta:current")return previewCurrentBeta(env,chat,id,lang);
-  if(data==="beta:cancel")return replaceScreen(env,chat,cb.message,homeText(lang),await mainMenuButtons(env,lang));
-  if(data.startsWith("beta:accept:"))return publishCurrentBetaForUser(env,chat,id,data.slice("beta:accept:".length),lang);
+  if(data.startsWith("beta:publish:")){
+   const uploadId=data.slice("beta:publish:".length);
+   await api(env.BOT_TOKEN,"editMessageReplyMarkup",{chat_id:chat,message_id:cb.message.message_id,reply_markup:{inline_keyboard:[]}});
+   const prompt=lang==="ar"?"هل أنت متأكد من نشر هذا المنشور في قناتك؟":lang==="ru"?"Вы уверены, что хотите опубликовать этот пост в своём канале?":"Are you sure you want to publish this post to your channel?";
+   return api(env.BOT_TOKEN,"sendMessage",{chat_id:chat,text:prompt,reply_markup:inline([[{text:"🟢 نعم",callback_data:"beta:confirm:"+uploadId,style:"success"}],[{text:"🔴 إلغاء",callback_data:"beta:cancel",style:"danger"}]])});
+  }
+  if(data.startsWith("beta:send:")){
+   await api(env.BOT_TOKEN,"editMessageReplyMarkup",{chat_id:chat,message_id:cb.message.message_id,reply_markup:{inline_keyboard:[]}});
+   return sendCurrentBetaHere(env,chat,id,data.slice("beta:send:".length),lang);
+  }
+  if(data==="beta:cancel")return api(env.BOT_TOKEN,"editMessageText",{chat_id:chat,message_id:cb.message.message_id,text:lang==="ar"?"❎ تم إلغاء النشر.":lang==="ru"?"❎ Публикация отменена.":"❎ Publishing cancelled.",reply_markup:{inline_keyboard:[]}});
+   if(data.startsWith("beta:confirm:")){await api(env.BOT_TOKEN,"editMessageReplyMarkup",{chat_id:chat,message_id:cb.message.message_id,reply_markup:{inline_keyboard:[]}});return publishCurrentBetaForUser(env,chat,id,data.slice("beta:confirm:".length),lang);}
   if(data==="settings:home"||data==="settings:open")return settingsMenu(env,chat,id,lang);
   if(data==="support:home"){
    await env.DB.prepare("UPDATE users SET state='support_wait',state_data=NULL WHERE user_id=?").bind(id).run();
@@ -658,6 +684,7 @@ async function ensureIngestTables(env) {
   try { await env.DB.prepare("ALTER TABLE oxide_uploads ADD COLUMN download_token TEXT").run(); } catch {}
   try { await env.DB.prepare("ALTER TABLE oxide_uploads ADD COLUMN last_error TEXT").run(); } catch {}
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS oxide_channel_deliveries (upload_id TEXT NOT NULL, user_id INTEGER NOT NULL, channel_id INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', PRIMARY KEY(upload_id,user_id,channel_id))").run();
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS oxide_deliveries (upload_id TEXT NOT NULL, user_id INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'pending', material_url TEXT, error TEXT, PRIMARY KEY(upload_id,user_id))").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS oxide_yoto_links (upload_id TEXT PRIMARY KEY, url TEXT NOT NULL, yoto_upload_id TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
 }
 function json(data,status=200){return new Response(JSON.stringify(data),{status,headers:{"content-type":"application/json; charset=utf-8"}});}
@@ -804,88 +831,148 @@ function buildOxidePost(version,notes,link,extraText,template){
  const formattedNotes=(notes||"No details provided").replace(/\s*(?=(?:🚙|📱|🔔|⚔️))/gu,"\n").trim();
  const safeNotes=htmlEscape(formattedNotes);
  const safeLink=htmlEscape(link);
+ const safeExtra=String(extraText||"").trim()?htmlEscape(String(extraText).trim()):"";
  const android='<a href="'+safeLink+'">ANDROID</a>';
- const body=[
-  "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
-  "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
-  "⚡ New Beta for Oxide: Survival Island!",
-  "",
-  "⚙️ VERSION | "+safeVersion,
-  "",
-  "",
-  "✨What's new.",
-  "",
-  "<blockquote>"+safeNotes+"</blockquote>",
-  "━━━━━━━━━━━━━━━",
-  android,
-  "━━━━━━━━━━━━━━━",
-  "",
-  "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
-  "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
- ].join("\n");
- return body.slice(0,3900);
+ let post;
+ if(typeof template==="string"&&template.trim()){
+  post=template.trim()
+   .replace(/\/إصدار|\{\{\s*version\s*\}\}/giu,safeVersion)
+   .replace(/\/مميزات|\{\{\s*notes\s*\}\}/giu,"<blockquote>"+safeNotes+"</blockquote>")
+   .replace(/\/رابط|\{\{\s*link\s*\}\}/giu,android);
+ }else{
+  post=[
+   "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+   "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+   "⚡ New Beta for Oxide: Survival Island!",
+   "",
+   "⚙️ VERSION | "+safeVersion,
+   "",
+   "✨ What's new.",
+   "",
+   "<blockquote>"+safeNotes+"</blockquote>",
+   "━━━━━━━━━━━━━━━",
+   android,
+   "━━━━━━━━━━━━━━━",
+   "",
+   "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+   "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+  ].join("\n");
+ }
+ if(safeExtra)post+="\n\n"+safeExtra;
+ return post.slice(0,3900);
 }
 async function processOxideUpload(uploadId,env,origin){
- await ensureIngestTables(env);
- await ensureYotoTables(env);
- const job=await env.DB.prepare("SELECT * FROM oxide_uploads WHERE upload_id=?").bind(uploadId).first();
- if(!job)throw new Error("Upload job not found");
- if(job.status==="complete")return;
- await env.DB.prepare("UPDATE oxide_uploads SET status='processing',last_error=NULL WHERE upload_id=?").bind(uploadId).run();
- const channels=await env.DB.prepare("SELECT * FROM channels WHERE publishing_enabled IS NULL OR publishing_enabled<>0 ORDER BY user_id,id").all();
- const activeChannels=channels.results||[];
- if(!activeChannels.length){
-  await env.DB.prepare("UPDATE oxide_uploads SET status='complete' WHERE upload_id=?").bind(uploadId).run();
-  console.log("OXIDE upload staged; no enabled user channels",uploadId); return;
- }
- let centralYotoUserId=null;
- const ownerLinks=new Map();
- let published=0;
- for(const channel of activeChannels){
-  const ownerId=Number(channel.user_id);
-  if(!Number.isSafeInteger(ownerId)||ownerId<=0)throw new Error("Invalid channel owner for channel "+channel.id);
-  await env.DB.prepare("INSERT OR IGNORE INTO oxide_channel_deliveries(upload_id,user_id,channel_id,status) VALUES(?,?,?,'pending')").bind(uploadId,ownerId,channel.id).run();
-  const prior=await env.DB.prepare("SELECT status FROM oxide_channel_deliveries WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,ownerId,channel.id).first();
-  if(prior?.status==="published")continue;
+  await ensureIngestTables(env);
+  await ensureYotoTables(env);
+  const job=await env.DB.prepare("SELECT * FROM oxide_uploads WHERE upload_id=?").bind(uploadId).first();
+  if(!job)throw new Error("Upload job not found");
+  if(job.status==="complete")return;
+  await env.DB.prepare("UPDATE oxide_uploads SET status='processing',last_error=NULL WHERE upload_id=?").bind(uploadId).run();
 
-  let delivery=ownerLinks.get(ownerId);
-  if(!delivery){
-   const account=await yotoAccount(env,ownerId);
+  const usersResult=await env.DB.prepare("SELECT user_id FROM users ORDER BY user_id").all();
+  const recipients=usersResult.results||[];
+  const channelsResult=await env.DB.prepare("SELECT * FROM channels WHERE publishing_enabled IS NULL OR publishing_enabled<>0 ORDER BY user_id,id").all();
+  const activeChannels=channelsResult.results||[];
+  const ownerLinks=new Map();
+  const failures=[];
+  let privateSent=0,channelPublished=0,privateSkipped=0,channelSkipped=0;
+  let centralYotoUserId=null;
+
+  async function linkForUser(userId){
+   const key=Number(userId);
+   if(ownerLinks.has(key))return ownerLinks.get(key);
+   const account=await yotoAccount(env,key);
+   let delivery;
    if(account){
-    if(!account.encrypted_key||!account.bot_id)throw new Error("Yoto account for user "+ownerId+" is incomplete; reconnect Yoto before publishing");
-    if(account.status==="paused")throw new Error("Yoto account for user "+ownerId+" is paused by its owner");
-    delivery={url:await getYotoDownloadLink(job,env,ownerId),source:"owner"};
+    if(!account.encrypted_key||!account.bot_id)throw new Error("Yoto account for user "+key+" is incomplete");
+    if(account.status==="paused")throw new Error("Yoto account for user "+key+" is paused");
+    delivery={url:await getYotoDownloadLink(job,env,key),source:"owner"};
    }else{
-    if(!env.ADMIN_ID)throw new Error("ADMIN_ID is required because user "+ownerId+" has no Yoto account");
+    if(!env.ADMIN_ID)throw new Error("ADMIN_ID is required because user "+key+" has no Yoto account");
     if(centralYotoUserId===null){
      centralYotoUserId=Number(env.ADMIN_ID);
      if(!Number.isSafeInteger(centralYotoUserId)||centralYotoUserId<=0)throw new Error("ADMIN_ID is invalid");
     }
     delivery={url:await getYotoDownloadLink(job,env,centralYotoUserId),source:"admin"};
    }
-   ownerLinks.set(ownerId,delivery);
+   ownerLinks.set(key,delivery);
+   return delivery;
   }
 
-  const post=buildOxidePost(job.version,job.notes,delivery.url,channel.extra_text,channel.post_template);
-  let result;
-  if(post.length<=1024)result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:OXIDE_UPDATE_IMAGE_URL,caption:post,parse_mode:"HTML"});
-  else{
-   const photoResult=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:OXIDE_UPDATE_IMAGE_URL});
-   if(!photoResult?.ok)throw new Error(photoResult?.description||"Telegram image publish failed");
-   result=await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.chat_id,text:post,parse_mode:"HTML",disable_web_page_preview:false});
+  for(const recipient of recipients){
+   const userId=Number(recipient.user_id);
+   if(!Number.isSafeInteger(userId)||userId<=0)continue;
+   await env.DB.prepare("INSERT OR IGNORE INTO oxide_deliveries(upload_id,user_id,status) VALUES(?,?,'pending')").bind(uploadId,userId).run();
+   const prior=await env.DB.prepare("SELECT status FROM oxide_deliveries WHERE upload_id=? AND user_id=?").bind(uploadId,userId).first();
+   if(prior?.status==="published"){privateSkipped++;continue;}
+   try{
+    const delivery=await linkForUser(userId);
+    const post=buildOxidePost(job.version,job.notes,delivery.url);
+    let result;
+    if(post.length<=1024){
+     result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:userId,photo:OXIDE_UPDATE_IMAGE_URL,caption:post,parse_mode:"HTML"});
+    }else{
+     const photo=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:userId,photo:OXIDE_UPDATE_IMAGE_URL});
+     if(!photo?.ok)throw new Error(photo?.description||"Telegram private image delivery failed");
+     result=await api(env.BOT_TOKEN,"sendMessage",{chat_id:userId,text:post,parse_mode:"HTML",disable_web_page_preview:false});
+    }
+    if(!result?.ok)throw new Error(result?.description||"Telegram private delivery failed");
+    await env.DB.prepare("UPDATE oxide_deliveries SET status='published',material_url=?,error=NULL WHERE upload_id=? AND user_id=?").bind(delivery.url,uploadId,userId).run();
+    privateSent++;
+   }catch(error){
+    const detail=String(error?.message||error).slice(0,1500);
+    await env.DB.prepare("UPDATE oxide_deliveries SET status='failed',error=? WHERE upload_id=? AND user_id=?").bind(detail,uploadId,userId).run();
+    failures.push("private user "+userId+": "+detail);
+    console.error("OXIDE private delivery failed",uploadId,userId,detail);
+   }
   }
-  if(!result?.ok)throw new Error(result?.description||"Telegram channel publish failed");
-  await env.DB.prepare("UPDATE oxide_channel_deliveries SET status='published' WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,ownerId,channel.id).run();
-  published++;
-  const notice=delivery.source==="owner"
-   ?"✅ OXIDE "+job.version+" was published to your channel using your own Yoto account."
-   :"✅ OXIDE "+job.version+" was published to your channel using the GAME PULSE admin Yoto account.";
-  await api(env.BOT_TOKEN,"sendMessage",{chat_id:ownerId,text:notice}).catch(()=>null);
- }
- await env.DB.prepare("UPDATE oxide_uploads SET status='complete' WHERE upload_id=?").bind(uploadId).run();
- console.log("OXIDE per-user distribution finished",uploadId,{published,owners:ownerLinks.size,adminFallbackOwners:Array.from(ownerLinks.entries()).filter(([,v])=>v.source==="admin").map(([id])=>id)});
+
+  let botId=null;
+  if(activeChannels.length){
+   const me=await api(env.BOT_TOKEN,"getMe",{});
+   if(!me?.ok)throw new Error("Could not verify the bot account before automatic channel publishing");
+   botId=me.result.id;
+  }
+  for(const channel of activeChannels){
+   const ownerId=Number(channel.user_id);
+   if(!Number.isSafeInteger(ownerId)||ownerId<=0)continue;
+   await env.DB.prepare("INSERT OR IGNORE INTO oxide_channel_deliveries(upload_id,user_id,channel_id,status) VALUES(?,?,?,'pending')").bind(uploadId,ownerId,channel.id).run();
+   const prior=await env.DB.prepare("SELECT status FROM oxide_channel_deliveries WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,ownerId,channel.id).first();
+   if(prior?.status==="published"){channelSkipped++;continue;}
+   try{
+    const member=await api(env.BOT_TOKEN,"getChatMember",{chat_id:channel.chat_id,user_id:botId});
+    if(!member?.ok||!["administrator","creator"].includes(member.result?.status)||member.result?.can_post_messages===false){
+     throw new Error("Bot is no longer an administrator with posting permission in "+(channel.title||channel.chat_id));
+    }
+    const delivery=await linkForUser(ownerId);
+    const post=buildOxidePost(job.version,job.notes,delivery.url,channel.extra_text,channel.post_template);
+    let result;
+    if(post.length<=1024){
+     result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:OXIDE_UPDATE_IMAGE_URL,caption:post,parse_mode:"HTML"});
+    }else{
+     const photoResult=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:OXIDE_UPDATE_IMAGE_URL});
+     if(!photoResult?.ok)throw new Error(photoResult?.description||"Telegram channel image publish failed");
+     result=await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.chat_id,text:post,parse_mode:"HTML",disable_web_page_preview:false});
+    }
+    if(!result?.ok)throw new Error(result?.description||"Telegram channel publish failed");
+    await env.DB.prepare("UPDATE oxide_channel_deliveries SET status='published' WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,ownerId,channel.id).run();
+    channelPublished++;
+    const notice=delivery.source==="owner"
+     ?"✅ OXIDE "+job.version+" was published to your channel using your own Yoto account."
+     :"✅ OXIDE "+job.version+" was published to your channel using the GAME PULSE admin Yoto account.";
+    await api(env.BOT_TOKEN,"sendMessage",{chat_id:ownerId,text:notice}).catch(()=>null);
+   }catch(error){
+    const detail=String(error?.message||error).slice(0,1500);
+    await env.DB.prepare("UPDATE oxide_channel_deliveries SET status='failed' WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,ownerId,channel.id).run();
+    failures.push("channel "+channel.id+": "+detail);
+    console.error("OXIDE automatic channel delivery failed",uploadId,channel.id,detail);
+   }
+  }
+
+  if(failures.length){const detail=failures.join("\n").slice(0,3000);await env.DB.prepare("UPDATE oxide_uploads SET last_error=? WHERE upload_id=?").bind(detail,uploadId).run();throw new Error("OXIDE delivery failures: "+detail);}
+  await env.DB.prepare("UPDATE oxide_uploads SET status='complete',last_error=NULL WHERE upload_id=?").bind(uploadId).run();
+  console.log("OXIDE automatic distribution finished",uploadId,{privateSent,privateSkipped,channelPublished,channelSkipped,failures:failures.length,owners:ownerLinks.size});
 }
-
 export default {async fetch(request,env){
  const url=new URL(request.url);
  if(request.method==="GET"&&url.pathname==="/health")return json({ok:true,mode:"central-r2",r2_bound:!!env.OXIDE_FILES,queue_bound:!!env.OXIDE_UPLOAD_QUEUE,d1_bound:!!env.DB});

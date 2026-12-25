@@ -327,10 +327,10 @@ async function previewCurrentBeta(env,chat,id,lang){
   if(prior?.status!=="published"){previewChannel=c;break;}
  }
  const post=buildOxidePost(job.version,job.notes,link,previewChannel?.extra_text,previewChannel?.post_template);
- const body=post+"\n\n📢 "+(lang==="ar"?"القنوات التي ستستقبل المنشور: ":"Channels to receive this post: ")+(targets.length-skipped)+"\n⏭️ "+(lang==="ar"?"سيتم تجاوز القنوات المنشور فيها مسبقاً: ":"Already published channels will be skipped: ")+skipped;
+ const body=post;
  const prior=await env.DB.prepare("SELECT ui_message_id FROM users WHERE user_id=?").bind(chat).first().catch(()=>null);
  if(prior?.ui_message_id)await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:prior.ui_message_id}).catch(()=>null);
- const rows=[[{text:lang==="ar"?"إرسال في قناة":lang==="ru"?"Отправить в канал":lang==="tr"?"Kanala gönder":"Send to channel",callback_data:"beta:channel:"+job.upload_id,style:"primary"}],[{text:lang==="ar"?"إرسال هنا":lang==="ru"?"Отправить сюда":lang==="tr"?"Buraya gönder":"Send here",callback_data:"beta:here:"+job.upload_id,style:"primary"}]];
+ const rows=[[{text:lang==="ar"?"إرسال إلى قناة 📢":lang==="ru"?"Отправить в канал 📢":lang==="tr"?"Kanala gönder 📢":"Send to channel 📢",callback_data:"beta:channel:"+job.upload_id,style:"primary"}],[{text:lang==="ar"?"إرسال هنا ⬇️":lang==="ru"?"Отправить сюда ⬇️":lang==="tr"?"Buraya gönder ⬇️":"Send here ⬇️",callback_data:"beta:here:"+job.upload_id,style:"primary"}],[{text:lang==="ar"?"رجوع":lang==="ru"?"Назад":lang==="tr"?"Geri":"Back",callback_data:"beta:cancel",style:"danger"}]];
  let result;
  if(body.length<=1024){
   result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:OXIDE_UPDATE_IMAGE_URL,caption:body,parse_mode:"HTML",reply_markup:inline(rows)});
@@ -384,7 +384,7 @@ async function sendCurrentBetaHere(env,chat,id,uploadId,lang,message){
   sent=await api(env.BOT_TOKEN,"sendMessage",{chat_id:chat,text:post,parse_mode:"HTML",disable_web_page_preview:false});
  }
  if(!sent?.ok)throw new Error(sent?.description||"Could not send BETA post to this chat");
- return send(env,chat,lang==="ar"?"✅ تم إرسال منشور BETA إلى محادثتك هنا.":"✅ The BETA post was sent to this chat.");
+ return replaceScreen(env,chat,message,homeText(lang),await mainMenuButtons(env,lang));
 }
 async function publishCurrentBetaForUser(env,chat,id,uploadId,lang){
  await ensureIngestTables(env);

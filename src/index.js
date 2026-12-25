@@ -128,7 +128,9 @@ async function notificationSettingsMenu(env,chat,id,lang){
  ];
  const rows=labels.map(([key,label,on])=>[{text:(on?"🔔 ":"🔕 ")+label,callback_data:"notifications:toggle:"+key,style:on?"success":"danger"}]);
  rows.push([{text:ar?"⬅️ رجوع":ru?"⬅️ Назад":tr?"⬅️ Geri":"⬅️ Back",callback_data:"settings:open",style:"danger"}]);
- return send(env,chat,ar?"🔔 إعدادات الإشعارات":ru?"🔔 Настройки уведомлений":tr?"🔔 Bildirim ayarları":"🔔 Notification settings",inline(rows));
+ const heading=ar?"🔔 الإشعارات":ru?"🔔 Настройки уведомлений":tr?"🔔 Bildirim ayarları":"🔔 Notification settings";
+ const description=ar?"من هنا يمكنك التحكم في الإشعارات التي تصلك من بوت GAME-PULSE، وتفعيل أو إيقاف كل إشعار بشكل مستقل:\\n\\n🔔 إشعار نجاح النشر: يصلك عند نشر إصدار بيتا في إحدى القنوات بنجاح.\\n\\n🔔 إشعار تحديث جديد: يصلك عند إصدار تحديث جديد، مع رقم الإصدار والمميزات وزر التنزيل.\\n\\n🔔 إشعار فشل النشر: يصلك عند فشل عملية النشر لمعرفة أن هناك مشكلة.\\n\\nيمكنك تغيير حالة كل إشعار في أي وقت، دون التأثير على الإشعارات الأخرى.":"";
+ return send(env,chat,heading+(description?"\\n\\n"+description:""),inline(rows));
 }
 async function send(env, chat_id, text, reply_markup, extra={}) {
  await ensureUiSchema(env);

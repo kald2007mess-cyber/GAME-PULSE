@@ -343,7 +343,8 @@ async function sendCurrentBetaHere(env,chat,id,uploadId,lang){
   storageUserId=Number(env.ADMIN_ID);
  }
  const link=await getYotoDownloadLink(job,env,storageUserId);
- const post=buildOxidePost(job.version,job.notes,link);
+ const channel=await env.DB.prepare("SELECT * FROM channels WHERE user_id=? AND (publishing_enabled IS NULL OR publishing_enabled<>0) ORDER BY id LIMIT 1").bind(id).first();
+ const post=buildOxidePost(job.version,job.notes,link,channel?.extra_text,channel?.post_template);
  let result;
  if(post.length<=1024)result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:OXIDE_UPDATE_IMAGE_URL,caption:post,parse_mode:"HTML"});
  else{
@@ -827,10 +828,17 @@ async function getYotoDownloadLink(job,env,userId) {
 }
 function buildOxidePost(version,notes,link,extraText,template){
  const safeVersion=htmlEscape(version);
- const formattedNotes=(notes||"No details provided").replace(/\s*(?=(?:🚙|📱|🔔|⚔️))/gu,"\n").trim();
+ const formattedNotes=(notes||"No details provided").replace(/\\s*(?=(?:🚙|📱|🔔|⚔️))/gu,"\\n").trim();
  const safeNotes=htmlEscape(formattedNotes);
  const safeLink=htmlEscape(link);
  const android='<a href="'+safeLink+'">ANDROID</a>';
+ if(typeof template==="string"&&template.trim()){
+  return template.trim()
+   .replace(/\\/إصدار|\\{\\{\\s*version\\s*\\}\\}/giu,safeVersion)
+   .replace(/\\/مميزات|\\{\\{\\s*notes\\s*\\}\\}/giu,"<blockquote>"+safeNotes+"</blockquote>")
+   .replace(/\\/رابط|\\{\\{\\s*link\\s*\\}\\}/giu,android)
+   .slice(0,3900);
+ }
  const body=[
   "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
   "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
@@ -848,7 +856,7 @@ function buildOxidePost(version,notes,link,extraText,template){
   "",
   "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
   "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
- ].join("\n");
+ ].join("\\n");
  return body.slice(0,3900);
 }
 async function processOxideUpload(uploadId,env,origin){

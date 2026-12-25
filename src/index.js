@@ -90,6 +90,45 @@ async function ensureUiSchema(env){
  try{await env.DB.prepare("ALTER TABLE channels ADD COLUMN post_template TEXT").run();}catch{}
  try{await env.DB.prepare("ALTER TABLE channels ADD COLUMN platform TEXT DEFAULT 'ANDROID'").run();}catch{}
  try{await env.DB.prepare("ALTER TABLE channels ADD COLUMN publishing_enabled INTEGER NOT NULL DEFAULT 1").run();}catch{}
+ await env.DB.prepare("CREATE TABLE IF NOT EXISTS user_notification_settings (user_id INTEGER PRIMARY KEY, publish_success INTEGER NOT NULL DEFAULT 1, new_release INTEGER NOT NULL DEFAULT 1, publish_failure INTEGER NOT NULL DEFAULT 1)").run();
+}
+async function notificationSettings(env,id){
+ await ensureUiSchema(env);
+ await env.DB.prepare("INSERT OR IGNORE INTO user_notification_settings(user_id) VALUES(?)").bind(id).run();
+ return env.DB.prepare("SELECT * FROM user_notification_settings WHERE user_id=?").bind(id).first();
+}
+async function sendUserNotice(env,id,kind,job,channel,reason){
+ const prefs=await notificationSettings(env,id);
+ if(kind==="success"&&!prefs.publish_success)return;
+ if(kind==="release"&&!prefs.new_release)return;
+ if(kind==="failure"&&!prefs.publish_failure)return;
+ const lang=(await user(env,id)).language||"en";
+ if(kind==="success"){
+  const channelName=channel?.username?"@"+channel.username:(channel?.title||"قناتك");
+  const body=lang==="ar"?"تم نشر ملف بيتا الإصدار "+job.version+" في قناة "+channelName+" بنجاح ✅":lang==="ru"?"Бета-версия "+job.version+" успешно опубликована в канале "+channelName+" ✅":lang==="tr"?"Beta sürüm "+job.version+" "+channelName+" kanalında başarıyla yayınlandı ✅":"BETA version "+job.version+" was successfully published in "+channelName+" ✅";
+  await api(env.BOT_TOKEN,"sendMessage",{chat_id:id,text:body}).catch(()=>null);
+  return;
+ }
+ if(kind==="failure"){
+  const body=lang==="ar"?"تم فشل عملية النشر ❌"+(channel?"\nالقناة: "+(channel.username?"@"+channel.username:channel.title||channel.chat_id):"")+(reason?"\nالسبب: "+String(reason).slice(0,700):""):lang==="ru"?"Не удалось выполнить публикацию ❌"+(channel?"\nКанал: "+(channel.username||channel.title||channel.chat_id):"")+(reason?"\nПричина: "+String(reason).slice(0,700):""):lang==="tr"?"Yayın işlemi başarısız oldu ❌"+(channel?"\nKanal: "+(channel.username||channel.title||channel.chat_id):"")+(reason?"\nNeden: "+String(reason).slice(0,700):""):"Publishing failed ❌"+(channel?"\nChannel: "+(channel.username||channel.title||channel.chat_id):"")+(reason?"\nReason: "+String(reason).slice(0,700):"");
+  await api(env.BOT_TOKEN,"sendMessage",{chat_id:id,text:body}).catch(()=>null);
+  return;
+ }
+ const notes=String(job.notes||"لا توجد تفاصيل").trim();
+ const body=lang==="ar"?"تم إصدار تحديث جديد لبيتا 🧪\nالإصدار: "+job.version+"\nمميزات:\n"+notes:lang==="ru"?"Вышло новое обновление BETA 🧪\nВерсия: "+job.version+"\nИзменения:\n"+notes:lang==="tr"?"Yeni BETA güncellemesi yayınlandı 🧪\nSürüm: "+job.version+"\nYenilikler:\n"+notes:"A new BETA update is available 🧪\nVersion: "+job.version+"\nWhat's new:\n"+notes;
+ const url=await getYotoDownloadLink(job,env,id).catch(()=>null);
+ await api(env.BOT_TOKEN,"sendMessage",{chat_id:id,text:body,reply_markup:url?betaDownloadMarkup(job,url):undefined}).catch(()=>null);
+}
+async function notificationSettingsMenu(env,chat,id,lang){
+ const p=await notificationSettings(env,id),ar=lang==="ar",ru=lang==="ru",tr=lang==="tr";
+ const labels=[
+  ["publish_success",ar?"إشعار نجاح النشر":ru?"Уведомление об успешной публикации":tr?"Başarılı yayın bildirimi":"Publishing success notification",p.publish_success],
+  ["new_release",ar?"إشعار تحديث جديد":ru?"Уведомление о новом обновлении":tr?"Yeni güncelleme bildirimi":"New update notification",p.new_release],
+  ["publish_failure",ar?"إشعار فشل النشر":ru?"Уведомление об ошибке публикации":tr?"Yayın hatası bildirimi":"Publishing failure notification",p.publish_failure]
+ ];
+ const rows=labels.map(([key,label,on])=>[{text:(on?"🔔 ":"🔕 ")+label,callback_data:"notifications:toggle:"+key,style:on?"success":"danger"}]);
+ rows.push([{text:ar?"⬅️ رجوع":ru?"⬅️ Назад":tr?"⬅️ Geri":"⬅️ Back",callback_data:"settings:open",style:"danger"}]);
+ return send(env,chat,ar?"🔔 إعدادات الإشعارات":ru?"🔔 Настройки уведомлений":tr?"🔔 Bildirim ayarları":"🔔 Notification settings",inline(rows));
 }
 async function send(env, chat_id, text, reply_markup, extra={}) {
  await ensureUiSchema(env);
@@ -231,7 +270,7 @@ async function settingsMenu(env,chat,id,lang){
  return send(env,chat,title+"\n\n"+description,inline([
   [{text:edit,callback_data:"settings:edit:pending",style:"primary"}],
   [{text:auto,callback_data:"settings:auto:pending",style:"primary"}],
-  [{text:notices,callback_data:"settings:notifications:pending",style:"primary"}],
+  [{text:notices,callback_data:"settings:notifications",style:"primary"}],
   [{text:back,callback_data:"menu:home",style:"danger"}]
  ]));
 }
@@ -442,6 +481,15 @@ async function processUpdate(update,env){
   if(data.startsWith("beta:here:"))return sendCurrentBetaHere(env,chat,id,data.slice("beta:here:".length),lang,cb.message);
   if(data.startsWith("beta:confirm:"))return publishCurrentBetaForUser(env,chat,id,data.slice("beta:confirm:".length),lang);
   if(data==="settings:home"||data==="settings:open")return settingsMenu(env,chat,id,lang);
+  if(data==="settings:notifications")return notificationSettingsMenu(env,chat,id,lang);
+  if(data.startsWith("notifications:toggle:")){
+   const key=data.split(":")[2],allowed=["publish_success","new_release","publish_failure"];
+   if(!allowed.includes(key))return notificationSettingsMenu(env,chat,id,lang);
+   const current=await notificationSettings(env,id),next=current[key]?0:1;
+   await env.DB.prepare("UPDATE user_notification_settings SET "+key+"=? WHERE user_id=?").bind(next,id).run();
+   await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:cb.message.message_id}).catch(()=>null);
+   return notificationSettingsMenu(env,chat,id,lang);
+  }
   if(data==="support:home"){
    await env.DB.prepare("UPDATE users SET state='support_wait',state_data=NULL WHERE user_id=?").bind(id).run();
    const body={
@@ -920,12 +968,10 @@ async function processOxideUpload(uploadId,env,origin){
   if(!result?.ok)throw new Error(result?.description||"Telegram channel publish failed");
   await env.DB.prepare("UPDATE oxide_channel_deliveries SET status='published' WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,ownerId,channel.id).run();
   published++;
-  const notice=delivery.source==="owner"
-   ?"✅ OXIDE "+job.version+" was published to your channel using your own Yoto account."
-   :"✅ OXIDE "+job.version+" was published to your channel using the GAME PULSE admin Yoto account.";
-  await api(env.BOT_TOKEN,"sendMessage",{chat_id:ownerId,text:notice}).catch(()=>null);
+  await sendUserNotice(env,ownerId,"success",job,channel);
  }
  await env.DB.prepare("UPDATE oxide_uploads SET status='complete' WHERE upload_id=?").bind(uploadId).run();
+ for(const ownerId of ownerLinks.keys())await sendUserNotice(env,ownerId,"release",job);
  console.log("OXIDE per-user distribution finished",uploadId,{published,owners:ownerLinks.size,adminFallbackOwners:Array.from(ownerLinks.entries()).filter(([,v])=>v.source==="admin").map(([id])=>id)});
 }
 
@@ -966,6 +1012,13 @@ async queue(batch,env){
    }
    const attempts=Number(message.attempts||1);
    if(attempts>=5){
+    if(uploadId){
+     try{
+      await env.DB.prepare("UPDATE oxide_uploads SET status='failed' WHERE upload_id=?").bind(uploadId).run();
+      const owners=await env.DB.prepare("SELECT DISTINCT user_id FROM channels WHERE publishing_enabled IS NULL OR publishing_enabled<>0").all();
+      for(const row of owners.results||[])await sendUserNotice(env,row.user_id,"failure",null,null,error?.message||"تعذر إكمال عملية النشر");
+     }catch(noticeError){console.error("Could not send failure notices",String(noticeError?.message||noticeError));}
+    }
     if(uploadId){try{await env.DB.prepare("UPDATE oxide_uploads SET status='failed' WHERE upload_id=?").bind(uploadId).run();}catch{}}
     console.error("OXIDE job exhausted queue retries",uploadId,"attempts",attempts);
    }else{

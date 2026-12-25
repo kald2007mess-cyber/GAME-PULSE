@@ -91,6 +91,22 @@ async function ensureUiSchema(env){
  try{await env.DB.prepare("ALTER TABLE channels ADD COLUMN platform TEXT DEFAULT 'ANDROID'").run();}catch{}
  try{await env.DB.prepare("ALTER TABLE channels ADD COLUMN publishing_enabled INTEGER NOT NULL DEFAULT 1").run();}catch{}
  await env.DB.prepare("CREATE TABLE IF NOT EXISTS user_notification_settings (user_id INTEGER PRIMARY KEY, publish_success INTEGER NOT NULL DEFAULT 1, new_release INTEGER NOT NULL DEFAULT 1, publish_failure INTEGER NOT NULL DEFAULT 1)").run();
+ await env.DB.prepare("CREATE TABLE IF NOT EXISTS user_post_customizations (user_id INTEGER PRIMARY KEY, template TEXT NOT NULL, photo_file_id TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+}
+async function userPostCustomization(env,id){
+ await ensureUiSchema(env);
+ return env.DB.prepare("SELECT * FROM user_post_customizations WHERE user_id=?").bind(id).first();
+}
+function validatePostTemplate(value){
+ const template=String(value||"").trim(),buttons=[...template.matchAll(/\\(([^()\\n]{1,64})\\)/g)];
+ return template.length<=3500&&template.includes("{A}")&&template.includes("{B}")&&(template.match(/\\{A\\}/g)||[]).length===1&&(template.match(/\\{B\\}/g)||[]).length===1&&buttons.length===1;
+}
+function renderCustomPost(template,version,notes){
+ const match=String(template).match(/\\(([^()\\n]{1,64})\\)/);
+ if(!match)throw new Error("Download button label is missing");
+ const buttonText=match[1].trim();
+ const body=String(template).replace(match[0],"").replace("{A}",htmlEscape(version)).replace("{B}",htmlEscape(String(notes||"No details provided").replace(/\\s*(?=(?:🚙|📱|🔔|⚔️))/gu,"\\n").trim()));
+ return {text:body,buttonText};
 }
 async function notificationSettings(env,id){
  await ensureUiSchema(env);
@@ -292,14 +308,16 @@ async function editPostSettings(env,chat,id,lang,editMessage=null){
   storageUserId=Number(env.ADMIN_ID);
  }
  const link=await getYotoDownloadLink(job,env,storageUserId);
- const post=buildOxidePost(job.version,job.notes,link,null,null);
+ const customization=await userPostCustomization(env,id);
+ const post=customization?renderCustomPost(customization.template,job.version,job.notes).text:buildOxidePost(job.version,job.notes,link,null,null);
+ const image=customization?.photo_file_id||OXIDE_UPDATE_IMAGE_URL;
  const rows=[
   [{text:lang==="ar"?"🟢 تعديل":lang==="ru"?"🟢 Изменить":"🟢 Edit",callback_data:"postedit:edit",style:"success"}],
   [{text:lang==="ar"?"🔵 الافتراضية":lang==="ru"?"🔵 По умолчанию":"🔵 Default",callback_data:"postedit:default",style:"primary"}],
   [{text:lang==="ar"?"🔵 معاينة":lang==="ru"?"🔵 Предпросмотр":"🔵 Preview",callback_data:"postedit:preview",style:"primary"}],
   [{text:lang==="ar"?"⬅️ رجوع":lang==="ru"?"⬅️ Назад":"⬅️ Back",callback_data:"settings:open",style:"danger"}]
  ];
- const result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:OXIDE_UPDATE_IMAGE_URL,caption:post.slice(0,1024),parse_mode:"HTML",reply_markup:inline(rows)});
+ const result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:image,caption:post.slice(0,1024),parse_mode:"HTML",reply_markup:inline(rows)});
  if(result?.ok&&result.result?.message_id)await env.DB.prepare("UPDATE users SET ui_message_id=? WHERE user_id=?").bind(result.result.message_id,id).run().catch(()=>null);
  return result;
 }
@@ -445,7 +463,7 @@ async function sendCurrentBetaHere(env,chat,id,uploadId,lang,message){
  const post=buildOxidePost(job.version,job.notes,link,null,null);
  await api(env.BOT_TOKEN,"editMessageReplyMarkup",{chat_id:chat,message_id:message.message_id,reply_markup:inline([])}).catch(()=>null);
  let sent;
- if(post.length<=1024)sent=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:OXIDE_UPDATE_IMAGE_URL,caption:post,parse_mode:"HTML",reply_markup:betaDownloadMarkup(job,link)});
+ if(post.length<=1024)sent=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo,caption:post,parse_mode:"HTML",reply_markup:markup});
  else{
   const photo=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:OXIDE_UPDATE_IMAGE_URL});
   if(!photo?.ok)throw new Error(photo?.description||"Could not send BETA image to this chat");
@@ -477,13 +495,17 @@ async function publishCurrentBetaForUser(env,chat,id,uploadId,lang){
  for(const channel of targets){
   try{
    await env.DB.prepare("INSERT OR IGNORE INTO oxide_channel_deliveries(upload_id,user_id,channel_id,status) VALUES(?,?,?,'pending')").bind(uploadId,id,channel.id).run();
-   const post=buildOxidePost(job.version,job.notes,link,channel.extra_text,channel.post_template);
+   const customization=await userPostCustomization(env,id);
+   const rendered=customization?renderCustomPost(customization.template,job.version,job.notes):null;
+   const post=rendered?rendered.text:buildOxidePost(job.version,job.notes,link,channel.extra_text,channel.post_template);
+   const photo=customization?.photo_file_id||OXIDE_UPDATE_IMAGE_URL;
+   const markup=rendered?inline([[{text:rendered.buttonText,url:link,style:"success"}]]):betaDownloadMarkup(job,link);
    let result;
    if(post.length<=1024)result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:OXIDE_UPDATE_IMAGE_URL,caption:post,parse_mode:"HTML",reply_markup:betaDownloadMarkup(job,link)});
    else{
-    const photoResult=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:OXIDE_UPDATE_IMAGE_URL});
+    const photoResult=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo});
     if(!photoResult?.ok)throw new Error(photoResult?.description||"Telegram image publish failed");
-    result=await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.chat_id,text:post,parse_mode:"HTML",reply_markup:betaDownloadMarkup(job,link)});
+    result=await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.chat_id,text:post,parse_mode:"HTML",reply_markup:markup});
    }
    if(!result?.ok)throw new Error(result?.description||"Telegram publish failed");
    await env.DB.prepare("UPDATE oxide_channel_deliveries SET status='published' WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,id,channel.id).run();
@@ -535,23 +557,28 @@ async function processUpdate(update,env){
     storageUserId=Number(env.ADMIN_ID);
    }
    const link=await getYotoDownloadLink(job,env,storageUserId);
-   const post=buildOxidePost(job.version,job.notes,link,null,null);
+   const customization=await userPostCustomization(env,id);
+   const rendered=customization?renderCustomPost(customization.template,job.version,job.notes):null;
+   const post=rendered?rendered.text:buildOxidePost(job.version,job.notes,link,null,null);
+   const image=customization?.photo_file_id||OXIDE_UPDATE_IMAGE_URL;
    const markup=inline([
-    [{text:"🧪 BETA / "+job.version+" 📥",url:link,style:"success"}],
+    [{text:rendered?rendered.buttonText:"🧪 BETA / "+job.version+" 📥",url:link,style:"success"}],
     [{text:lang==="ar"?"⬅️ خروج من المعاينة":lang==="ru"?"⬅️ Выйти из предпросмотра":"⬅️ Exit preview",callback_data:"postedit:exit",style:"danger"}]
    ]);
-   const result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:OXIDE_UPDATE_IMAGE_URL,caption:post.slice(0,1024),parse_mode:"HTML",reply_markup:markup});
+   const result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:image,caption:post.slice(0,1024),parse_mode:"HTML",reply_markup:markup});
    if(result?.ok&&result.result?.message_id)await env.DB.prepare("UPDATE users SET ui_message_id=? WHERE user_id=?").bind(result.result.message_id,id).run().catch(()=>null);
    return result;
   }
-  if(data==="postedit:exit"||data==="postedit:default")return editPostSettings(env,chat,id,lang,cb.message);
+  if(data==="postedit:exit")return editPostSettings(env,chat,id,lang,cb.message);
+  if(data==="postedit:default"){await env.DB.prepare("DELETE FROM user_post_customizations WHERE user_id=?").bind(id).run();return editPostSettings(env,chat,id,lang,cb.message);}
   if(data==="postedit:edit"){
    const body=lang==="ar"
     ?"✏️ كيفية إنشاء منشور مخصص\n\nاكتب نص المنشور بالطريقة التي تريد ظهورها، واستعمل الرموز التالية:\n\n{A} = رقم الإصدار\n{B} = مميزات التحديث\n\nأي عبارة تضعها بين الأقواس العادية ( ) تتحول إلى زر يفتح رابط التنزيل.\n\nمثال:\n\nأوكسيد سيرفر...\nالإصدار الجديد هو: {A}\n\nما الجديد؟\n{B}\n\nالتنزيل من هنا: (اضغط هنا)\n\nسيتم استبدال {A} و{B} تلقائياً ببيانات التحديث، وستصبح عبارة «اضغط هنا» زر التنزيل."
     :lang==="ru"
     ?"✏️ Создание публикации\n\n{A} — номер версии\n{B} — список изменений\n\nТекст в круглых скобках ( ) станет кнопкой со ссылкой на скачивание.\n\nПример:\nНовая версия: {A}\nЧто нового:\n{B}\nСкачать: (Нажмите здесь)"
     :"✏️ Create a custom post\n\n{A} = version number\n{B} = update features\n\nText inside parentheses ( ) becomes the download button.\n\nExample:\nNew version: {A}\nWhat’s new:\n{B}\nDownload here: (Click here)";
-   return replaceScreen(env,chat,cb.message,body,inline([[{text:lang==="ar"?"⬅️ رجوع":lang==="ru"?"⬅️ Назад":"⬅️ Back",callback_data:"settings:edit:pending",style:"danger"}]]));
+   await env.DB.prepare("UPDATE users SET state='post_custom_text',state_data=NULL WHERE user_id=?").bind(id).run();
+   return replaceScreen(env,chat,cb.message,body+"\n\n📩 أرسل الآن نص المنشور الذي تريد استخدامه.",inline([[{text:lang==="ar"?"⬅️ رجوع":lang==="ru"?"⬅️ Назад":"⬅️ Back",callback_data:"settings:edit:pending",style:"danger"}]]));
   }
   if(data.startsWith("postedit:"))return editPostSettings(env,chat,id,lang,cb.message);
   if(data==="settings:auto"||data==="settings:auto:pending")return automaticPublishingSettings(env,chat,id,lang,cb.message);
@@ -804,6 +831,22 @@ async function processUpdate(update,env){
    return send(env,chat,success,inline([[{text:backLabel,callback_data:"channel:add",style:"primary"}]]));
   }catch(e){return send(env,chat,t.badchannel);}
  }
+ if(u.state==="post_custom_text"&&text){
+  if(!validatePostTemplate(text))return send(env,chat,lang==="ar"?"❌ النص غير صحيح. يجب أن يحتوي على {A} و{B} وزر تنزيل واحد بين قوسين ( ). أعد إرسال النص.":"❌ Invalid template. Include {A}, {B}, and exactly one download-button label in parentheses ( ). Please send it again.");
+  await env.DB.prepare("UPDATE users SET state='post_custom_photo',state_data=? WHERE user_id=?").bind(text.trim(),id).run();
+  await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:msg.message_id}).catch(()=>null);
+  return send(env,chat,lang==="ar"?"✅ النص صحيح!\n\n📸 أرسل الآن صورة المنشور.":"✅ Template accepted!\n\n📸 Now send the post image.");
+ }
+ if(u.state==="post_custom_photo"&&msg.photo?.length){
+  const template=String(u.state_data||"");
+  if(!validatePostTemplate(template)){await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();return send(env,chat,"❌ انتهت جلسة التعديل. ابدأ من جديد من إعدادات المنشور.");}
+  const photoId=msg.photo[msg.photo.length-1].file_id;
+  await env.DB.prepare("INSERT INTO user_post_customizations(user_id,template,photo_file_id) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET template=excluded.template,photo_file_id=excluded.photo_file_id,updated_at=CURRENT_TIMESTAMP").bind(id,template,photoId).run();
+  await env.DB.prepare("UPDATE users SET state=NULL,state_data=NULL WHERE user_id=?").bind(id).run();
+  await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:msg.message_id}).catch(()=>null);
+  return editPostSettings(env,chat,id,lang);
+ }
+ if(u.state==="post_custom_photo"&&!msg.photo?.length)return send(env,chat,lang==="ar"?"📸 أرسل صورة كصورة في تيليغرام، وليس كنص أو ملف.":"📸 Please send a Telegram photo.");
  if(u.state==="edit_template"&&text){
   await api(env.BOT_TOKEN,"deleteMessage",{chat_id:chat,message_id:msg.message_id}).catch(()=>null);
   const channelId=Number(u.state_data)||null;
@@ -1037,13 +1080,17 @@ async function processOxideUpload(uploadId,env,origin){
    ownerLinks.set(ownerId,delivery);
   }
 
-  const post=buildOxidePost(job.version,job.notes,delivery.url,channel.extra_text,channel.post_template);
+  const customization=await userPostCustomization(env,ownerId);
+  const rendered=customization?renderCustomPost(customization.template,job.version,job.notes):null;
+  const post=rendered?rendered.text:buildOxidePost(job.version,job.notes,delivery.url,channel.extra_text,channel.post_template);
+  const image=customization?.photo_file_id||OXIDE_UPDATE_IMAGE_URL;
+  const markup=rendered?inline([[{text:rendered.buttonText,url:delivery.url,style:"success"}]]):betaDownloadMarkup(job,delivery.url);
   let result;
-  if(post.length<=1024)result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:OXIDE_UPDATE_IMAGE_URL,caption:post,parse_mode:"HTML",reply_markup:betaDownloadMarkup(job,delivery.url)});
+  if(post.length<=1024)result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:image,caption:post,parse_mode:"HTML",reply_markup:markup});
   else{
-   const photoResult=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:OXIDE_UPDATE_IMAGE_URL});
+   const photoResult=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:channel.chat_id,photo:image});
    if(!photoResult?.ok)throw new Error(photoResult?.description||"Telegram image publish failed");
-   result=await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.chat_id,text:post,parse_mode:"HTML",disable_web_page_preview:false,reply_markup:betaDownloadMarkup(job,delivery.url)});
+   result=await api(env.BOT_TOKEN,"sendMessage",{chat_id:channel.chat_id,text:post,parse_mode:"HTML",disable_web_page_preview:false,reply_markup:markup});
   }
   if(!result?.ok)throw new Error(result?.description||"Telegram channel publish failed");
   await env.DB.prepare("UPDATE oxide_channel_deliveries SET status='published' WHERE upload_id=? AND user_id=? AND channel_id=?").bind(uploadId,ownerId,channel.id).run();

@@ -105,7 +105,10 @@ function renderCustomPost(template,version,notes){
  const match=String(template).match(/\\(([^()\\n]{1,64})\\)/);
  if(!match)throw new Error("Download button label is missing");
  const buttonText=match[1].trim();
- const body=String(template).replace(match[0],"").replace("{A}",htmlEscape(version)).replace("{B}",htmlEscape(String(notes||"No details provided").replace(/\\s*(?=(?:🚙|📱|🔔|⚔️))/gu,"\\n").trim()));
+ const versionToken="__OXIDE_VERSION_TOKEN__",notesToken="__OXIDE_NOTES_TOKEN__";
+ const source=String(template).replace(match[0],"").replace("{A}",versionToken).replace("{B}",notesToken);
+ const formattedNotes=String(notes||"No details provided").replace(/\\s*(?=(?:🚙|📱|🔔|⚔️))/gu,"\\n").trim();
+ const body=htmlEscape(source).replace(versionToken,htmlEscape(version)).replace(notesToken,htmlEscape(formattedNotes));
  return {text:body,buttonText};
 }
 async function notificationSettings(env,id){

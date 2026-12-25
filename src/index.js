@@ -224,15 +224,15 @@ async function settingsMenu(env,chat,id,lang){
    :tr
     ?"Yayınlarınızı ve kanallarınızı tek yerden yönetin.\n\nİşlem yapmak istediğiniz bölümü seçin:"
     :"Manage your publishing experience and channels in one place.\n\nChoose a section to continue:";
- const edit=ar?"تعديل منشور":ru?"Изменить публикацию":tr?"Gönderiyi düzenle":"Edit post";
- const auto=ar?"النشر التلقائي":ru?"Автоматическая публикация":tr?"Otomatik yayın":"Automatic publishing";
- const notices=ar?"الإشعارات":ru?"Уведомления":tr?"Bildirimler":"Notifications";
- const back=ar?"🟢 الرجوع":ru?"🟢 Назад":tr?"🟢 Geri":"🟢 Back";
+ const edit=ar?"✏️ تعديل منشور":ru?"✏️ Изменить публикацию":tr?"✏️ Gönderiyi düzenle":"✏️ Edit post";
+ const auto=ar?"⚡ النشر التلقائي":ru?"⚡ Автоматическая публикация":tr?"⚡ Otomatik yayın":"⚡ Automatic publishing";
+ const notices=ar?"🔔 الإشعارات":ru?"🔔 Уведомления":tr?"🔔 Bildirimler":"🔔 Notifications";
+ const back=ar?"⬅️ رجوع":ru?"⬅️ Назад":tr?"⬅️ Geri":"⬅️ Back";
  return send(env,chat,title+"\n\n"+description,inline([
   [{text:edit,callback_data:"settings:edit:pending",style:"primary"}],
   [{text:auto,callback_data:"settings:auto:pending",style:"primary"}],
   [{text:notices,callback_data:"settings:notifications:pending",style:"primary"}],
-  [{text:back,callback_data:"menu:home",style:"success"}]
+  [{text:back,callback_data:"menu:home",style:"danger"}]
  ]));
 }
 async function automaticPublishingSettings(env,chat,id,lang){

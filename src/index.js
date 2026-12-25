@@ -315,9 +315,9 @@ async function editPostSettings(env,chat,id,lang,editMessage=null){
  const post=customization?renderCustomPost(customization.template,job.version,job.notes).text:buildOxidePost(job.version,job.notes,link,null,null);
  const image=customization?.photo_file_id||OXIDE_UPDATE_IMAGE_URL;
  const rows=[
-  [{text:lang==="ar"?"🟢 تعديل":lang==="ru"?"🟢 Изменить":"🟢 Edit",callback_data:"postedit:edit",style:"success"}],
-  [{text:lang==="ar"?"🔵 الافتراضية":lang==="ru"?"🔵 По умолчанию":"🔵 Default",callback_data:"postedit:default",style:"primary"}],
-  [{text:lang==="ar"?"🔵 معاينة":lang==="ru"?"🔵 Предпросмотр":"🔵 Preview",callback_data:"postedit:preview",style:"primary"}],
+  [{text:lang==="ar"?"✏️ تعديل":lang==="ru"?"✏️ Изменить":"✏️ Edit",callback_data:"postedit:edit",style:"success"}],
+  [{text:lang==="ar"?"♻️ الافتراضية":lang==="ru"?"♻️ По умолчанию":"♻️ Default",callback_data:"postedit:default",style:"primary"}],
+  [{text:lang==="ar"?"👁️ معاينة":lang==="ru"?"👁️ Предпросмотр":"👁️ Preview",callback_data:"postedit:preview",style:"primary"}],
   [{text:lang==="ar"?"⬅️ رجوع":lang==="ru"?"⬅️ Назад":"⬅️ Back",callback_data:"settings:open",style:"danger"}]
  ];
  const result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:image,caption:post.slice(0,1024),parse_mode:"HTML",reply_markup:inline(rows)});

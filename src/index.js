@@ -276,6 +276,33 @@ async function settingsMenu(env,chat,id,lang){
   [{text:back,callback_data:"menu:home",style:"danger"}]
  ]));
 }
+async function editPostSettings(env,chat,id,lang,editMessage=null){
+ await ensureIngestTables(env);
+ const job=await env.DB.prepare("SELECT * FROM oxide_uploads WHERE status='complete' ORDER BY created_at DESC LIMIT 1").first();
+ if(!job){
+  const body=lang==="ar"?"⚠️ لا يوجد منشور BETA متاح حالياً.":lang==="ru"?"⚠️ Сейчас нет доступной публикации BETA.":"⚠️ No BETA post is currently available.";
+  return editMessage?replaceScreen(env,chat,editMessage,body,inline([[{text:lang==="ar"?"⬅️ رجوع":"⬅️ Back",callback_data:"settings:open",style:"danger"}]])):send(env,chat,body);
+ }
+ const account=await yotoAccount(env,id);
+ let storageUserId=id;
+ if(account){
+  if(!account.encrypted_key||!account.bot_id||account.status==="paused")throw new Error("Your Yoto account is not ready for preview.");
+ }else{
+  if(!env.ADMIN_ID)throw new Error("ADMIN_ID is not configured.");
+  storageUserId=Number(env.ADMIN_ID);
+ }
+ const link=await getYotoDownloadLink(job,env,storageUserId);
+ const post=buildOxidePost(job.version,job.notes,link,null,null);
+ const rows=[
+  [{text:lang==="ar"?"🟢 تعديل":lang==="ru"?"🟢 Изменить":"🟢 Edit",callback_data:"postedit:edit",style:"success"}],
+  [{text:lang==="ar"?"🔵 الافتراضية":lang==="ru"?"🔵 По умолчанию":"🔵 Default",callback_data:"postedit:default",style:"primary"}],
+  [{text:lang==="ar"?"🔵 معاينة":lang==="ru"?"🔵 Предпросмотр":"🔵 Preview",callback_data:"postedit:preview",style:"primary"}],
+  [{text:lang==="ar"?"⬅️ رجوع":lang==="ru"?"⬅️ Назад":"⬅️ Back",callback_data:"settings:open",style:"danger"}]
+ ];
+ const result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:OXIDE_UPDATE_IMAGE_URL,caption:post.slice(0,1024),parse_mode:"HTML",reply_markup:inline(rows)});
+ if(result?.ok&&result.result?.message_id)await env.DB.prepare("UPDATE users SET ui_message_id=? WHERE user_id=?").bind(result.result.message_id,id).run().catch(()=>null);
+ return result;
+}
 async function automaticPublishingSettings(env,chat,id,lang,editMessage=null){
  const ar=lang==="ar",ru=lang==="ru",tr=lang==="tr";
  const q=await env.DB.prepare("SELECT id,title,username,publishing_enabled FROM channels WHERE user_id=? ORDER BY id DESC").bind(id).all();
@@ -494,6 +521,8 @@ async function processUpdate(update,env){
   if(data.startsWith("beta:confirm:"))return publishCurrentBetaForUser(env,chat,id,data.slice("beta:confirm:".length),lang);
   if(data==="settings:home"||data==="settings:open")return settingsMenu(env,chat,id,lang);
   if(data==="settings:notifications")return notificationSettingsMenu(env,chat,id,lang);
+  if(data==="settings:edit:pending")return editPostSettings(env,chat,id,lang,cb.message);
+  if(data.startsWith("postedit:"))return send(env,chat,lang==="ar"?"سيتم إعداد هذا الخيار في الخطوة التالية.":lang==="ru"?"Эта функция будет настроена на следующем этапе.":"This option will be configured in the next step.");
   if(data==="settings:auto"||data==="settings:auto:pending")return automaticPublishingSettings(env,chat,id,lang,cb.message);
   if(data.startsWith("auto:toggle:")){
    const channelId=Number(data.split(":")[2]);

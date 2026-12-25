@@ -439,7 +439,9 @@ async function publishCurrentBetaForUser(env,chat,id,uploadId,lang){
   if(!env.ADMIN_ID)throw new Error("ADMIN_ID is not configured.");
   storageUserId=Number(env.ADMIN_ID);
  }
- const link=await getYotoDownloadLink(job,env,storageUserId);
+ let link;
+ try{link=await getYotoDownloadLink(job,env,storageUserId);}
+ catch(error){await sendUserNotice(env,id,"failure",null,null,error?.message||"تعذر تجهيز رابط التنزيل");throw error;}
  let published=0;
  for(const channel of targets){
   try{

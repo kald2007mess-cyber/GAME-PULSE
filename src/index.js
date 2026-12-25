@@ -565,13 +565,14 @@ async function processUpdate(update,env){
    const post=rendered?rendered.text:buildOxidePost(job.version,job.notes,link,null,null);
    const image=customization?.photo_file_id||OXIDE_UPDATE_IMAGE_URL;
    const markup=inline([
-    [{text:rendered?rendered.buttonText:"🧪 BETA / "+job.version+" 📥",url:link,style:"success"}],
+    [{text:rendered?rendered.buttonText:"🧪 BETA / "+job.version+" 📥",callback_data:"postedit:preview:beta:noaction",style:"success"}],
     [{text:lang==="ar"?"⬅️ خروج من المعاينة":lang==="ru"?"⬅️ Выйти из предпросмотра":"⬅️ Exit preview",callback_data:"postedit:exit",style:"danger"}]
    ]);
    const result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:image,caption:post.slice(0,1024),parse_mode:"HTML",reply_markup:markup});
    if(result?.ok&&result.result?.message_id)await env.DB.prepare("UPDATE users SET ui_message_id=? WHERE user_id=?").bind(result.result.message_id,id).run().catch(()=>null);
    return result;
   }
+  if(data==="postedit:preview:beta:noaction")return;
   if(data==="postedit:exit")return editPostSettings(env,chat,id,lang,cb.message);
   if(data==="postedit:default"){await env.DB.prepare("DELETE FROM user_post_customizations WHERE user_id=?").bind(id).run();return editPostSettings(env,chat,id,lang,cb.message);}
   if(data==="postedit:edit"){

@@ -424,7 +424,7 @@ async function processUpdate(update,env){
    return sendCurrentBetaHere(env,chat,id,data.slice("beta:send:".length),lang);
   }
   if(data==="beta:cancel")return api(env.BOT_TOKEN,"editMessageText",{chat_id:chat,message_id:cb.message.message_id,text:lang==="ar"?"❎ تم إلغاء النشر.":lang==="ru"?"❎ Публикация отменена.":"❎ Publishing cancelled.",reply_markup:{inline_keyboard:[]}});
-  if(data.startsWith("beta:confirm:"))return publishCurrentBetaForUser(env,chat,id,data.slice("beta:confirm:".length),lang);
+   if(data.startsWith("beta:confirm:")){await api(env.BOT_TOKEN,"editMessageReplyMarkup",{chat_id:chat,message_id:cb.message.message_id,reply_markup:{inline_keyboard:[]}});return publishCurrentBetaForUser(env,chat,id,data.slice("beta:confirm:".length),lang);}
   if(data==="settings:home"||data==="settings:open")return settingsMenu(env,chat,id,lang);
   if(data==="support:home"){
    await env.DB.prepare("UPDATE users SET state='support_wait',state_data=NULL WHERE user_id=?").bind(id).run();
@@ -959,7 +959,8 @@ async function processOxideUpload(uploadId,env,origin){
    }
   }
 
-  await env.DB.prepare("UPDATE oxide_uploads SET status='complete',last_error=? WHERE upload_id=?").bind(failures.length?failures.join("\n").slice(0,3000):null,uploadId).run();
+  if(failures.length){const detail=failures.join("\n").slice(0,3000);await env.DB.prepare("UPDATE oxide_uploads SET last_error=? WHERE upload_id=?").bind(detail,uploadId).run();throw new Error("OXIDE delivery failures: "+detail);}
+  await env.DB.prepare("UPDATE oxide_uploads SET status='complete',last_error=NULL WHERE upload_id=?").bind(uploadId).run();
   console.log("OXIDE automatic distribution finished",uploadId,{privateSent,privateSkipped,channelPublished,channelSkipped,failures:failures.length,owners:ownerLinks.size});
 }
 export default {async fetch(request,env){

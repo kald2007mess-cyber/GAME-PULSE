@@ -828,36 +828,38 @@ async function getYotoDownloadLink(job,env,userId) {
 }
 function buildOxidePost(version,notes,link,extraText,template){
  const safeVersion=htmlEscape(version);
- const formattedNotes=(notes||"No details provided").replace(/\s*(?=(?:🚙|📱|🔔|⚔️))/gu,"\n").trim();
+ const formattedNotes=(notes||"No details provided").replace(/\\s*(?=(?:🚙|📱|🔔|⚔️))/gu,"\\n").trim();
  const safeNotes=htmlEscape(formattedNotes);
  const safeLink=htmlEscape(link);
+ const safeExtra=String(extraText||"").trim()?htmlEscape(String(extraText).trim()):"";
  const android='<a href="'+safeLink+'">ANDROID</a>';
+ let post;
  if(typeof template==="string"&&template.trim()){
-  return template.trim()
-   .replace(/\/إصدار|\{\{\s*version\s*\}\}/giu,safeVersion)
-   .replace(/\/مميزات|\{\{\s*notes\s*\}\}/giu,"<blockquote>"+safeNotes+"</blockquote>")
-   .replace(/\/رابط|\{\{\s*link\s*\}\}/giu,android)
-   .slice(0,3900);
+  post=template.trim()
+   .replace(/\\/إصدار|\\{\\{\\s*version\\s*\\}\\}/giu,safeVersion)
+   .replace(/\\/مميزات|\\{\\{\\s*notes\\s*\\}\\}/giu,"<blockquote>"+safeNotes+"</blockquote>")
+   .replace(/\\/رابط|\\{\\{\\s*link\\s*\\}\\}/giu,android);
+ }else{
+  post=[
+   "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+   "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+   "⚡ New Beta for Oxide: Survival Island!",
+   "",
+   "⚙️ VERSION | "+safeVersion,
+   "",
+   "✨ What's new.",
+   "",
+   "<blockquote>"+safeNotes+"</blockquote>",
+   "━━━━━━━━━━━━━━━",
+   android,
+   "━━━━━━━━━━━━━━━",
+   "",
+   "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
+   "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+  ].join("\\n");
  }
- const body=[
-  "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
-  "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
-  "⚡ New Beta for Oxide: Survival Island!",
-  "",
-  "⚙️ VERSION | "+safeVersion,
-  "",
-  "",
-  "✨What's new.",
-  "",
-  "<blockquote>"+safeNotes+"</blockquote>",
-  "━━━━━━━━━━━━━━━",
-  android,
-  "━━━━━━━━━━━━━━━",
-  "",
-  "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━",
-  "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
- ].join("\n");
- return body.slice(0,3900);
+ if(safeExtra)post+="\\n\\n"+safeExtra;
+ return post.slice(0,3900);
 }
 async function processOxideUpload(uploadId,env,origin){
   await ensureIngestTables(env);

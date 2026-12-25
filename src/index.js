@@ -522,7 +522,38 @@ async function processUpdate(update,env){
   if(data==="settings:home"||data==="settings:open")return settingsMenu(env,chat,id,lang);
   if(data==="settings:notifications")return notificationSettingsMenu(env,chat,id,lang);
   if(data==="settings:edit:pending")return editPostSettings(env,chat,id,lang,cb.message);
-  if(data.startsWith("postedit:"))return send(env,chat,lang==="ar"?"سيتم إعداد هذا الخيار في الخطوة التالية.":lang==="ru"?"Эта функция будет настроена на следующем этапе.":"This option will be configured in the next step.");
+  if(data==="postedit:preview"){
+   await ensureIngestTables(env);
+   const job=await env.DB.prepare("SELECT * FROM oxide_uploads WHERE status='complete' ORDER BY created_at DESC LIMIT 1").first();
+   if(!job)return editPostSettings(env,chat,id,lang,cb.message);
+   const account=await yotoAccount(env,id);
+   let storageUserId=id;
+   if(account){
+    if(!account.encrypted_key||!account.bot_id||account.status==="paused")throw new Error("Your Yoto account is not ready for preview.");
+   }else{
+    if(!env.ADMIN_ID)throw new Error("ADMIN_ID is not configured.");
+    storageUserId=Number(env.ADMIN_ID);
+   }
+   const link=await getYotoDownloadLink(job,env,storageUserId);
+   const post=buildOxidePost(job.version,job.notes,link,null,null);
+   const markup=inline([
+    [{text:"🧪 BETA / "+job.version+" 📥",url:link,style:"success"}],
+    [{text:lang==="ar"?"⬅️ خروج من المعاينة":lang==="ru"?"⬅️ Выйти из предпросмотра":"⬅️ Exit preview",callback_data:"postedit:exit",style:"danger"}]
+   ]);
+   const result=await api(env.BOT_TOKEN,"sendPhoto",{chat_id:chat,photo:OXIDE_UPDATE_IMAGE_URL,caption:post.slice(0,1024),parse_mode:"HTML",reply_markup:markup});
+   if(result?.ok&&result.result?.message_id)await env.DB.prepare("UPDATE users SET ui_message_id=? WHERE user_id=?").bind(result.result.message_id,id).run().catch(()=>null);
+   return result;
+  }
+  if(data==="postedit:exit"||data==="postedit:default")return editPostSettings(env,chat,id,lang,cb.message);
+  if(data==="postedit:edit"){
+   const body=lang==="ar"
+    ?"✏️ كيفية إنشاء منشور مخصص\n\nاكتب نص المنشور بالطريقة التي تريد ظهورها، واستعمل الرموز التالية:\n\n{A} = رقم الإصدار\n{B} = مميزات التحديث\n\nأي عبارة تضعها بين الأقواس العادية ( ) تتحول إلى زر يفتح رابط التنزيل.\n\nمثال:\n\nأوكسيد سيرفر...\nالإصدار الجديد هو: {A}\n\nما الجديد؟\n{B}\n\nالتنزيل من هنا: (اضغط هنا)\n\nسيتم استبدال {A} و{B} تلقائياً ببيانات التحديث، وستصبح عبارة «اضغط هنا» زر التنزيل."
+    :lang==="ru"
+    ?"✏️ Создание публикации\n\n{A} — номер версии\n{B} — список изменений\n\nТекст в круглых скобках ( ) станет кнопкой со ссылкой на скачивание.\n\nПример:\nНовая версия: {A}\nЧто нового:\n{B}\nСкачать: (Нажмите здесь)"
+    :"✏️ Create a custom post\n\n{A} = version number\n{B} = update features\n\nText inside parentheses ( ) becomes the download button.\n\nExample:\nNew version: {A}\nWhat’s new:\n{B}\nDownload here: (Click here)";
+   return replaceScreen(env,chat,cb.message,body,inline([[{text:lang==="ar"?"⬅️ رجوع":lang==="ru"?"⬅️ Назад":"⬅️ Back",callback_data:"settings:edit:pending",style:"danger"}]]));
+  }
+  if(data.startsWith("postedit:"))return editPostSettings(env,chat,id,lang,cb.message);
   if(data==="settings:auto"||data==="settings:auto:pending")return automaticPublishingSettings(env,chat,id,lang,cb.message);
   if(data.startsWith("auto:toggle:")){
    const channelId=Number(data.split(":")[2]);
